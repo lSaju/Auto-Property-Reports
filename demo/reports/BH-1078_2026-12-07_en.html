@@ -1,77 +1,148 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Property report BH-1078</title><style>:root{--brand:#0e7c86;--brand-dark:#0a5f67;--accent:#f2994a;--ink:#24323a;--muted:#5f6f78;--line:#e3e9ec;--bg:#f5f8f9;--card:#fff;--radius:14px;
-  --s1:#00a3b4;--s2:#d9702a;--s3:#5b6fd6;--s4:#c2477e;--s5:#6f9a1f}
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Market report BH-1078</title><style>:root{
+  --ink:#1b232a;--navy:#17324a;--brass:#a07a45;--brass-soft:#d9c6a5;--paper:#f8f6f2;--card:#fff;
+  --muted:#6c737a;--faint:#9aa0a5;--line:#e3ddd3;--line-soft:#efeae2;--alert:#8f3b2e;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
+  --sans:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif}
 *{box-sizing:border-box}
-body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
-.wrap{max-width:1040px;margin:0 auto;padding:24px 20px 48px}
-header.top{background:linear-gradient(120deg,var(--brand-dark),var(--brand));color:#fff;border-radius:var(--radius);padding:22px 26px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
-.logo{width:46px;height:46px;flex:none}
-.top h1{margin:0;font-size:22px;line-height:1.2}
-.top .sub{opacity:.85;font-size:14px}
-.top .grow{flex:1;min-width:220px}
-.toolbar{display:flex;gap:8px;flex-wrap:wrap}
-.toolbar button{border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.12);color:#fff;border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}
-.toolbar button.on,.toolbar button:hover{background:#fff;color:var(--brand-dark)}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-.kpi .l{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-.kpi .v{font-size:22px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
-.kpi.alert .v{color:#b83232}
-section{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px 24px;margin:14px 0;break-inside:avoid}
-section h2{margin:0 0 10px;font-size:17px;display:flex;align-items:center;gap:10px}
-section h2 .n{width:26px;height:26px;border-radius:50%;background:var(--brand);color:#fff;font-size:13px;display:inline-flex;align-items:center;justify-content:center}
-p.t{margin:6px 0 12px}
-.cols{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:24px;align-items:center}
-@media (max-width:720px){.cols{grid-template-columns:1fr}}
-.legend{list-style:none;padding:0;margin:0}
-.legend li{display:flex;align-items:center;gap:8px;padding:3px 0;font-variant-numeric:tabular-nums}
-.legend .sw{width:12px;height:12px;border-radius:3px;flex:none}
-.legend .c{margin-left:auto;color:var(--muted)}
-.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:600;color:#fff}
-.scale{position:relative;margin:34px 0 30px}
-.scale .bar{display:flex;height:14px;border-radius:7px;overflow:hidden;gap:2px}
+html{background:var(--paper)}
+body{margin:0;font:15px/1.6 var(--sans);color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:0 40px 64px;background:var(--card);min-height:100vh;box-shadow:0 0 0 1px var(--line-soft)}
+a{color:var(--navy);text-decoration:none;border-bottom:1px solid var(--brass-soft)}
+a:hover{border-bottom-color:var(--brass)}
+
+/* masthead */
+.mast{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:26px 0 18px;border-bottom:1px solid var(--ink)}
+.brand{display:flex;align-items:center;gap:14px;color:var(--ink)}
+.brand .mono{width:38px;height:38px;flex:none}
+.brand .wm{font-family:var(--serif);font-size:19px;letter-spacing:.32em;text-transform:uppercase;line-height:1}
+.brand .wm small{display:block;font-family:var(--sans);font-size:9.5px;letter-spacing:.34em;color:var(--muted);margin-top:6px}
+.tools{display:flex;align-items:center;gap:2px;font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+.tools button{border:0;background:none;color:var(--muted);font:inherit;letter-spacing:inherit;text-transform:inherit;padding:6px 10px;cursor:pointer}
+.tools button:hover{color:var(--ink)}
+.tools button.on{color:var(--ink);box-shadow:inset 0 -1px 0 var(--brass)}
+.tools .sep{width:1px;height:14px;background:var(--line);margin:0 8px}
+
+/* title */
+.title{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:end;padding:44px 0 30px}
+.eyebrow{font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--brass);margin:0 0 12px}
+h1{font-family:var(--serif);font-weight:400;font-size:44px;line-height:1.08;margin:0;letter-spacing:-.01em}
+.title .loc{font-size:15px;color:var(--muted);margin-top:12px}
+.title .date{text-align:right;font-size:12px;color:var(--muted);line-height:1.7}
+.title .date b{display:block;font-family:var(--serif);font-weight:400;font-size:17px;color:var(--ink)}
+
+/* figures strip */
+.strip{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.fig{padding:18px 20px 18px 0}
+.fig+.fig{padding-left:20px;border-left:1px solid var(--line)}
+.fig .l{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.fig .v{font-family:var(--serif);font-size:28px;line-height:1.2;margin-top:6px;font-variant-numeric:lining-nums tabular-nums}
+.fig .v small{font-family:var(--sans);font-size:12px;color:var(--muted);margin-left:4px}
+.fig.alert .v{color:var(--alert)}
+.fig .s{font-size:12px;color:var(--muted);margin-top:2px}
+
+/* sections */
+section{display:grid;grid-template-columns:230px 1fr;gap:40px;padding:38px 0;border-bottom:1px solid var(--line);break-inside:avoid}
+section>header .num{font-family:var(--serif);font-size:13px;color:var(--brass);letter-spacing:.1em}
+section>header h2{font-family:var(--serif);font-weight:400;font-size:24px;line-height:1.2;margin:6px 0 0}
+section>header p{font-size:12.5px;color:var(--muted);margin:10px 0 0;line-height:1.55}
+.body>*:first-child{margin-top:0}
+p.t{margin:0 0 18px;font-size:15.5px;line-height:1.7;max-width:62ch}
+.lead{font-family:var(--serif);font-size:19px;line-height:1.55}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);margin:0 0 26px}
+.row .fig{padding:14px 18px 14px 0}
+.row .fig .v{font-size:24px}
+
+/* horizontal bars (enquiries by source) */
+.hbars{margin:0 0 22px;max-width:560px}
+.hbar{display:grid;grid-template-columns:130px 1fr 74px;align-items:center;gap:14px;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:13.5px}
+.hbar .track{height:8px;background:var(--line-soft)}
+.hbar .fill{height:8px;background:var(--navy)}
+.hbar .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.hbar .n b{color:var(--ink);font-weight:600}
+
+/* visibility */
+.rank{display:flex;align-items:baseline;gap:14px;margin:0 0 18px}
+.rank .big{font-family:var(--serif);font-size:44px;line-height:1}
+.rank .of{color:var(--muted);font-size:13px;letter-spacing:.04em}
+.ladder{display:flex;gap:4px;margin:0 0 20px}
+.ladder i{width:34px;height:4px;background:var(--line)}
+.ladder i.us{background:var(--brass)}
+
+/* price position */
+.verdict{display:flex;align-items:center;gap:10px;font-family:var(--serif);font-size:21px;margin:0 0 6px}
+.verdict .sw{width:12px;height:12px;flex:none}
+.scale{position:relative;margin:44px 0 16px}
+.scale .bar{display:flex;height:6px;gap:2px}
 .scale .bar i{flex:1}
-.scale .mk{position:absolute;top:-30px;transform:translateX(-50%);text-align:center;font-size:12px;font-weight:700;white-space:nowrap}
-.scale .mk:after{content:"";display:block;width:2px;height:22px;background:var(--ink);margin:2px auto 0}
-.scale .ends{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px}
-.sim{background:var(--bg);border-radius:12px;padding:14px 16px;margin-top:12px}
-.sim input[type=range]{width:100%;accent-color:var(--brand)}
-.sim .row{display:flex;gap:16px;flex-wrap:wrap;align-items:baseline}
-.sim .big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
-.note{background:#fff7ec;border:1px solid #f6d3a8;border-radius:10px;padding:10px 14px}
-.tbl-wrap{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.scale .mk{position:absolute;top:-30px;transform:translateX(-50%);text-align:center;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
+.scale .mk:after{content:"";display:block;width:1px;height:20px;background:var(--ink);margin:3px auto 0}
+.scale .ends{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.06em;color:var(--muted);margin-top:10px;text-transform:uppercase}
+.sim{border:1px solid var(--line);padding:20px 22px;margin-top:26px;background:var(--paper)}
+.sim .h{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.sim input[type=range]{width:100%;margin:16px 0 12px;accent-color:var(--navy)}
+.sim .out{display:flex;gap:28px;flex-wrap:wrap;align-items:baseline;font-variant-numeric:tabular-nums}
+.sim .big{font-family:var(--serif);font-size:26px}
+.sim .tag{display:inline-flex;align-items:center;gap:8px;font-size:13px}
+.sim .tag i{width:10px;height:10px}
+.note{border-left:2px solid var(--brass);padding:4px 0 4px 18px;color:var(--ink)}
+
+/* comparables table */
+.recalc{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin:0 0 12px;font-size:13px}
+.recalc .msg{color:var(--ink)}
+.recalc button{border:0;background:none;padding:0;color:var(--navy);font:inherit;cursor:pointer;border-bottom:1px solid var(--brass-soft)}
+.tbl-wrap{max-height:440px;overflow:auto;border-top:1px solid var(--ink)}
 table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
-th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
-th{position:sticky;top:0;background:#eef4f5;font-weight:600;z-index:1}
-th:first-child,td:first-child{text-align:center}
-td.st{text-align:left}
-.wbar{display:inline-block;height:6px;border-radius:3px;background:var(--brand);vertical-align:middle}
-tr.off td{color:#a9b4ba}
-.recalc{margin:10px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.recalc button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 10px;cursor:pointer;font:inherit;font-size:13px}
-.recalc .msg{font-weight:600}
-svg text{font:12px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:var(--muted)}
-.chart{width:100%;height:auto;display:block}
-.chart rect.b:hover{opacity:.75}
-.tip{position:fixed;pointer-events:none;background:var(--ink);color:#fff;font-size:12px;padding:6px 9px;border-radius:6px;opacity:0;transition:opacity .1s;z-index:9}
-.dots{display:flex;gap:6px;margin:8px 0 4px}
-.dots span{width:18px;height:18px;border-radius:50%;background:var(--line)}
-.dots span.us{background:var(--brand)}
-.edit-banner{display:none;background:#fff7ec;border:1px dashed var(--accent);border-radius:10px;padding:8px 12px;margin-top:12px;font-size:13px}
-body.editing .edit-banner{display:flex;gap:12px;align-items:center}
-body.editing [data-k]{outline:1px dashed var(--accent);outline-offset:3px;border-radius:4px}
-footer{color:var(--muted);font-size:12px;margin-top:22px;text-align:center}
+th{position:sticky;top:0;background:var(--card);font-weight:500;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);text-align:right;padding:10px 10px;border-bottom:1px solid var(--line);z-index:1}
+td{padding:9px 10px;border-bottom:1px solid var(--line-soft);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:center;width:44px}
+th.l,td.l{text-align:left}
+td b{font-weight:600}
+input[type=checkbox]{accent-color:var(--navy);width:14px;height:14px}
+.wbar{display:inline-block;height:3px;background:var(--brass);vertical-align:middle}
+tr.off td{color:var(--faint)}
+tr.off .wbar{background:var(--line)}
+
+/* chart */
+svg text{font:11px var(--sans);fill:var(--muted)}
+.chart{width:100%;height:auto;display:block;margin:0 0 10px}
+.chart rect.b:hover{fill:var(--brass)}
+.legend{display:flex;gap:22px;font-size:12px;color:var(--muted);margin:0 0 20px;padding:0;list-style:none}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:7px;vertical-align:-1px}
+.tip{position:fixed;pointer-events:none;background:var(--ink);color:#fff;font-size:12px;padding:7px 10px;opacity:0;transition:opacity .1s;z-index:9}
+
+/* edit mode */
+.edit-banner{display:none;justify-content:space-between;gap:16px;border:1px solid var(--brass-soft);background:#fbf7f0;padding:10px 14px;margin:18px 0 0;font-size:13px}
+.edit-banner button{border:0;background:none;color:var(--navy);font:inherit;cursor:pointer;border-bottom:1px solid var(--brass-soft);padding:0}
+body.editing .edit-banner{display:flex}
+body.editing [data-k]{outline:1px dashed var(--brass-soft);outline-offset:6px}
+
+footer{display:flex;justify-content:space-between;gap:24px;padding-top:26px;font-size:11.5px;color:var(--muted);line-height:1.6}
+footer .wm{font-family:var(--serif);letter-spacing:.3em;text-transform:uppercase;color:var(--ink);white-space:nowrap}
+
+@media (max-width:820px){
+  .wrap{padding:0 20px 40px}
+  .mast{flex-wrap:wrap}
+  .title{grid-template-columns:1fr}.title .date{text-align:left}
+  h1{font-size:32px}
+  .strip{grid-template-columns:1fr 1fr}
+  .fig,.fig+.fig{padding:14px 12px 14px 0;border-left:0;border-bottom:1px solid var(--line-soft)}
+  section{grid-template-columns:1fr;gap:16px;padding:28px 0}
+  .row{grid-template-columns:1fr}
+  .hbar{grid-template-columns:100px 1fr 64px}
+  footer{flex-direction:column}
+}
 @media print{
-  body{background:#fff;font-size:12.5px}
-  .toolbar,.edit-banner,.recalc button,.sim input{display:none!important}
-  .wrap{padding:0}
-  header.top{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  section{border-color:#ccc}
+  @page{margin:16mm 14mm}
+  html,body{background:#fff;font-size:12.5px}
+  .wrap{box-shadow:none;padding:0;max-width:none}
+  .tools,.edit-banner,.recalc button,.sim input,th:first-child,td:first-child{display:none!important}
+  section{padding:24px 0}
   .tbl-wrap{max-height:none;overflow:visible}
   tr.off{display:none}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
-</style></head><body><div class="wrap" id="app"><noscript>Flat of 84 m² in Mirador, Altamar, listed for 285,000 € (3,393 €/m²). It has been on the market for 152 days and has received 11 enquiries.</noscript></div><script type="application/json" id="report-data">{"model":{"id":"BH-1078","lang":"en","kind":"form","generatedOn":"2026-12-07","company":"Brisa Homes","team":{"en":"Analytics Team","es":"Equipo de Datos"},"property":{"id":"BH-1078","address":"Calle del Faro, 16","town":"Altamar","district":"Mirador","type":"flat","area":84,"rooms":2,"baths":1,"price":285000,"unit":3393,"daysOnMarket":152,"agent":"Noa Ferrer","agentEmail":"noa.ferrer@brisahomes.example","teamLeadEmail":"marta.vidal@brisahomes.example","team":"Hills","office":"Altamar","published":true},"visibility":{"published":true,"rank":1,"agencies":1,"package":"regular"},"leads":{"total":11,"daysSinceLast":9,"bySource":[{"key":"PORTAL_A","n":4,"pct":36},{"key":"PORTAL_C","n":3,"pct":27},{"key":"OTHER","n":2,"pct":18},{"key":"WEBSITE","n":1,"pct":9},{"key":"PORTAL_B","n":1,"pct":9}]},"price":{"published":true,"reason":null,"reference":3044,"p25":2893,"p75":3187,"referenceTotal":256000,"target":270000,"deviation":0.1148,"tier":6,"tierKey":"above","color":"#f2c94c","confidence":"medium","confidenceScore":0.63,"nEffective":9.7,"elasticity":-0.18,"scaleM":665},"comparables":{"stats":{"n":15,"active":10,"withdrawn":5,"duplicates":6,"medianDays":217},"radiusM":1039,"rows":[{"d":480,"a":106,"r":3,"p":310000,"u":2915,"j":3040,"w":1,"s":1,"l":"https://market-feed.example/home/500592","dom":107},{"d":412,"a":59,"r":2,"p":196000,"u":3322,"j":3117,"w":0.954,"s":0,"l":"","dom":224},{"d":507,"a":111,"r":3,"p":314000,"u":2829,"j":2974,"w":0.792,"s":0,"l":"","dom":160},{"d":214,"a":108,"r":4,"p":474000,"u":4389,"j":4592,"w":0.567,"s":1,"l":"https://market-feed.example/home/500421","dom":280},{"d":529,"a":82,"r":3,"p":180000,"u":2195,"j":2186,"w":0.459,"s":1,"l":"https://market-feed.example/home/500553","dom":86},{"d":866,"a":94,"r":3,"p":245000,"u":2606,"j":2660,"w":0.453,"s":1,"l":"https://market-feed.example/home/500566","dom":218},{"d":492,"a":61,"r":3,"p":168000,"u":2754,"j":2600,"w":0.306,"s":0,"l":"","dom":217},{"d":682,"a":94,"r":3,"p":294000,"u":3128,"j":3192,"w":0.248,"s":0,"l":"","dom":121},{"d":817,"a":78,"r":1,"p":339000,"u":4346,"j":4289,"w":0.209,"s":1,"l":"https://market-feed.example/home/500439","dom":237},{"d":991,"a":81,"r":2,"p":260000,"u":3210,"j":3189,"w":0.197,"s":1,"l":"https://market-feed.example/home/500546","dom":213},{"d":818,"a":61,"r":2,"p":235000,"u":3852,"j":3637,"w":0.174,"s":1,"l":"https://market-feed.example/home/500411","dom":224},{"d":898,"a":108,"r":4,"p":351000,"u":3250,"j":3400,"w":0.172,"s":1,"l":"https://market-feed.example/home/500721","dom":258},{"d":1039,"a":79,"r":3,"p":229000,"u":2899,"j":2867,"w":0.155,"s":1,"l":"https://market-feed.example/home/500473","dom":135},{"d":787,"a":65,"r":3,"p":199000,"u":3062,"j":2923,"w":0.136,"s":1,"l":"https://market-feed.example/home/500464","dom":280},{"d":993,"a":84,"r":2,"p":238000,"u":2833,"j":2833,"w":0.123,"s":0,"l":"","dom":37}]},"closings":{"n":2,"margin":null},"portal":{"weeks":[{"w":"2026-07-13","v":75,"f":2,"c":0},{"w":"2026-07-20","v":93,"f":4,"c":0},{"w":"2026-07-27","v":51,"f":2,"c":1},{"w":"2026-08-03","v":46,"f":1,"c":0},{"w":"2026-08-10","v":91,"f":4,"c":0},{"w":"2026-08-17","v":99,"f":2,"c":0},{"w":"2026-08-24","v":34,"f":0,"c":0},{"w":"2026-08-31","v":35,"f":2,"c":1},{"w":"2026-09-07","v":39,"f":2,"c":0},{"w":"2026-09-14","v":45,"f":2,"c":0},{"w":"2026-09-21","v":55,"f":2,"c":0},{"w":"2026-09-28","v":48,"f":0,"c":0},{"w":"2026-10-05","v":61,"f":2,"c":0},{"w":"2026-10-12","v":49,"f":2,"c":0},{"w":"2026-10-19","v":33,"f":2,"c":0},{"w":"2026-10-26","v":43,"f":0,"c":0},{"w":"2026-11-02","v":19,"f":0,"c":0},{"w":"2026-11-09","v":20,"f":0,"c":0},{"w":"2026-11-16","v":20,"f":1,"c":0},{"w":"2026-11-23","v":20,"f":0,"c":0},{"w":"2026-11-30","v":22,"f":1,"c":0}],"views4":82,"contacts4":0,"trend":-43},"agent":{"viewings":1,"exposes":73,"leads":11},"texts":{"en":{"intro":"Flat of 84 m² in Mirador, Altamar, listed for 285,000 € (3,393 €/m²). It has been on the market for 152 days and has received 11 enquiries.","visibility":"Only our agency advertises this home, as a standard listing. Buyers find a single, consistent listing.","leads":"11 enquiries, 36% from Portal A. The last one arrived 9 days ago.","priceLabel":"Above market","price":"The asking price is 11.5% above the reference. Buyers compare: expect fewer enquiries than similar homes.","comparables":"15 comparable homes within 1.0 km weigh in the estimate (10 active, 5 recently withdrawn). 6 duplicate listings across portals were merged so each home counts once.","withdrawn":"Comparable homes stayed on the market a median of 217 days. There are not enough recent closings in Mirador to show a negotiation margin.","portal":"Over the last four weeks the listing had 82 views (−43% vs the previous four) and 0 e-mail contacts.","agent":"Activity of Noa Ferrer on this property: viewings organised, 1; brochures sent, 73; enquiries handled, 11."},"es":{"intro":"Piso de 84 m² en Mirador, Altamar, a la venta por 285.000 € (3.393 €/m²). Lleva 152 días publicada y ha recibido 11 contactos.","visibility":"Solo nuestra agencia anuncia esta vivienda, como anuncio estándar. Los compradores encuentran un único anuncio coherente.","leads":"11 contactos, el 36% desde Portal A. El último llegó hace 9 días.","priceLabel":"Por encima del mercado","price":"El precio está un 11,5% por encima de la referencia. Los compradores comparan: es de esperar menos contactos que en viviendas similares.","comparables":"15 viviendas comparables en un radio de 1,0 km intervienen en la estimación (10 activas, 5 retiradas recientemente). Se han fusionado 6 anuncios duplicados entre portales para que cada vivienda cuente una vez.","withdrawn":"Las viviendas comparables estuvieron publicadas una mediana de 217 días. No hay suficientes cierres recientes en Mirador para mostrar un margen de negociación.","portal":"En las últimas cuatro semanas el anuncio tuvo 82 visitas (−43% frente a las cuatro anteriores) y 0 contactos por e-mail.","agent":"Actividad de Noa Ferrer en esta propiedad: visitas organizadas, 1; dosieres enviados, 73; contactos atendidos, 11."}}},"ui":{"en":{"title":"Property report","generated":"Generated on {date}","print":"Save as PDF","edit":"Edit","editDone":"Done","editPrompt":"Edit key","editOn":"Edit mode: click any paragraph to change it. Changes stay in this browser.","reset":"Undo my edits","s1":"The property","s2":"Visibility on the main portal","s3":"Enquiries","s4":"Price per m²","s5":"Comparable homes","s6":"Withdrawn homes and closings","s7":"Portal activity","s8":"Agent activity","kAsking":"Asking price","kUnit":"Price per m²","kDays":"Days on market","kLeads":"Enquiries","kLastLead":"Days since last enquiry","kReference":"Market reference","kRange":"Market range (P25 – P75)","kConfidence":"Confidence","conf_high":"high","conf_medium":"medium","conf_low":"low","simTitle":"Price simulator","simHelp":"Move the slider to see where a different asking price would sit.","simPrice":"Asking price","cSel":"Use","cDist":"Distance","cArea":"m²","cRooms":"Bed.","cPrice":"Price","cUnit":"€/m²","cAdj":"Adjusted €/m²","cStatus":"Status","cWeight":"Weight","active":"active","withdrawn":"withdrawn","open":"view","recalc":"{n} homes selected · reference {ref} €/m²","selectAll":"Select all","selectNone":"Clear","wViews":"Views","wFav":"Saved as favourite","wContacts":"E-mail contacts","weekOf":"Week of {date}","aViewings":"Viewings","aExposes":"Brochures sent","aLeads":"Enquiries handled","notPublished":"Not enough reliable comparables to publish a price analysis ({reason}). The agent can share a manual valuation.","footer":"Prepared automatically by the {team} of {company} from market data available on {date}. Figures are indicative and do not constitute a formal valuation."},"es":{"title":"Informe de la propiedad","generated":"Generado el {date}","print":"Guardar como PDF","edit":"Editar","editDone":"Hecho","editPrompt":"Clave de edición","editOn":"Modo edición: pulsa cualquier párrafo para cambiarlo. Los cambios se guardan en este navegador.","reset":"Deshacer mis cambios","s1":"La propiedad","s2":"Visibilidad en el portal principal","s3":"Contactos","s4":"Precio por m²","s5":"Viviendas comparables","s6":"Retiradas y cierres","s7":"Actividad en portales","s8":"Actividad del agente","kAsking":"Precio de venta","kUnit":"Precio por m²","kDays":"Días publicada","kLeads":"Contactos","kLastLead":"Días sin contactos","kReference":"Referencia de mercado","kRange":"Rango de mercado (P25 – P75)","kConfidence":"Confianza","conf_high":"alta","conf_medium":"media","conf_low":"baja","simTitle":"Simulador de precio","simHelp":"Mueve el control para ver dónde quedaría otro precio.","simPrice":"Precio de venta","cSel":"Usar","cDist":"Distancia","cArea":"m²","cRooms":"Hab.","cPrice":"Precio","cUnit":"€/m²","cAdj":"€/m² ajustado","cStatus":"Estado","cWeight":"Peso","active":"activa","withdrawn":"retirada","open":"ver","recalc":"{n} viviendas seleccionadas · referencia {ref} €/m²","selectAll":"Todas","selectNone":"Ninguna","wViews":"Visitas","wFav":"Guardada en favoritos","wContacts":"Contactos por e-mail","weekOf":"Semana del {date}","aViewings":"Visitas presenciales","aExposes":"Dosieres enviados","aLeads":"Contactos atendidos","notPublished":"No hay suficientes comparables fiables para publicar el análisis de precio ({reason}). El agente puede compartir una valoración manual.","footer":"Elaborado automáticamente por el {team} de {company} con los datos de mercado disponibles el {date}. Las cifras son orientativas y no constituyen una tasación."}},"langs":["en","es"],"sources":{"PORTAL_A":{"en":"Portal A","es":"Portal A"},"PORTAL_B":{"en":"Portal B","es":"Portal B"},"PORTAL_C":{"en":"Portal C","es":"Portal C"},"WEBSITE":{"en":"Our website","es":"Nuestra web"},"OTHER":{"en":"Other","es":"Otros"}},"types":{"flat":{"en":"flat","es":"piso"},"house":{"en":"house","es":"casa"},"country":{"en":"country house","es":"casa de campo"}},"tiers":[{"key":"well_below","max":-0.15,"color":"#2f80ed","label":{"en":"Well below market","es":"Muy por debajo del mercado"},"advice":{"en":"The asking price is {pct}% below comparable homes. It should sell fast: check that the owner is not leaving money on the table.","es":"El precio está un {pct}% por debajo de viviendas comparables. Debería venderse rápido: conviene confirmar que el propietario no está perdiendo dinero."}},{"key":"below","max":-0.07,"color":"#56a3f0","label":{"en":"Below market","es":"Por debajo del mercado"},"advice":{"en":"The asking price is {pct}% below comparable homes: a strong argument for buyers.","es":"El precio está un {pct}% por debajo de viviendas comparables: un argumento fuerte para los compradores."}},{"key":"slightly_below","max":-0.02,"color":"#27ae60","label":{"en":"Slightly below market","es":"Ligeramente por debajo"},"advice":{"en":"The asking price is {pct}% below the reference: competitive pricing.","es":"El precio está un {pct}% por debajo de la referencia: un precio competitivo."}},{"key":"in_line","max":0.02,"color":"#219653","label":{"en":"In line with the market","es":"En línea con el mercado"},"advice":{"en":"The asking price matches what comparable homes are asking. Visibility and presentation now make the difference.","es":"El precio coincide con el de viviendas comparables. Ahora marcan la diferencia la visibilidad y la presentación."}},{"key":"slightly_above","max":0.07,"color":"#9bbf3a","label":{"en":"Slightly above market","es":"Ligeramente por encima"},"advice":{"en":"The asking price is {pct}% above the reference: still within the usual negotiation margin.","es":"El precio está un {pct}% por encima de la referencia: dentro del margen habitual de negociación."}},{"key":"above","max":0.12,"color":"#f2c94c","label":{"en":"Above market","es":"Por encima del mercado"},"advice":{"en":"The asking price is {pct}% above the reference. Buyers compare: expect fewer enquiries than similar homes.","es":"El precio está un {pct}% por encima de la referencia. Los compradores comparan: es de esperar menos contactos que en viviendas similares."}},{"key":"clearly_above","max":0.2,"color":"#f2994a","label":{"en":"Clearly above market","es":"Claramente por encima"},"advice":{"en":"The asking price is {pct}% above the reference. A price review to {target} would place it inside the market range.","es":"El precio está un {pct}% por encima de la referencia. Revisarlo a {target} lo situaría dentro del rango de mercado."}},{"key":"far_above","max":0.3,"color":"#eb5757","label":{"en":"Far above market","es":"Muy por encima"},"advice":{"en":"The asking price is {pct}% above the reference. At this level most buyers filter it out: we recommend reviewing it to around {target}.","es":"El precio está un {pct}% por encima de la referencia. A este nivel la mayoría de compradores lo descartan en sus filtros: recomendamos revisarlo a unos {target}."}},{"key":"out_of_market","max":null,"color":"#b83232","label":{"en":"Out of market","es":"Fuera de mercado"},"advice":{"en":"The asking price is {pct}% above the reference: the home is out of the market range and will hardly receive offers until the price is reviewed (reference around {target}).","es":"El precio está un {pct}% por encima de la referencia: la vivienda está fuera de mercado y difícilmente recibirá ofertas hasta revisar el precio (referencia en torno a {target})."}}],"editHash":"2be33fca"}</script><script>/* Client side of the HTML report: renders the embedded model, no external libraries or CDNs.
+</style></head><body><div class="wrap" id="app"><noscript>Flat of 84 m² in Mirador, Altamar, listed for 285,000 € (3,393 €/m²). It has been on the market for 152 days and has received 11 enquiries.</noscript></div><script type="application/json" id="report-data">{"model":{"id":"BH-1078","lang":"en","kind":"form","generatedOn":"2026-12-07","company":"Brisa Homes","team":{"en":"Analytics Team","es":"Equipo de Datos"},"property":{"id":"BH-1078","address":"Calle del Faro, 16","town":"Altamar","district":"Mirador","type":"flat","area":84,"rooms":2,"baths":1,"price":285000,"unit":3393,"daysOnMarket":152,"agent":"Noa Ferrer","agentEmail":"noa.ferrer@brisahomes.example","teamLeadEmail":"marta.vidal@brisahomes.example","team":"Hills","office":"Altamar","published":true},"visibility":{"published":true,"rank":1,"agencies":1,"package":"regular"},"leads":{"total":11,"daysSinceLast":9,"bySource":[{"key":"PORTAL_A","n":4,"pct":36},{"key":"PORTAL_C","n":3,"pct":27},{"key":"OTHER","n":2,"pct":18},{"key":"WEBSITE","n":1,"pct":9},{"key":"PORTAL_B","n":1,"pct":9}]},"price":{"published":true,"reason":null,"reference":3044,"p25":2893,"p75":3187,"referenceTotal":256000,"target":270000,"deviation":0.1148,"tier":6,"tierKey":"above","color":"#c39d68","confidence":"medium","confidenceScore":0.63,"nEffective":9.7,"elasticity":-0.18,"scaleM":665},"comparables":{"stats":{"n":15,"active":10,"withdrawn":5,"duplicates":6,"medianDays":217},"radiusM":1039,"rows":[{"d":480,"a":106,"r":3,"p":310000,"u":2915,"j":3040,"w":1,"s":1,"l":"https://market-feed.example/home/500592","dom":107},{"d":412,"a":59,"r":2,"p":196000,"u":3322,"j":3117,"w":0.954,"s":0,"l":"","dom":224},{"d":507,"a":111,"r":3,"p":314000,"u":2829,"j":2974,"w":0.792,"s":0,"l":"","dom":160},{"d":214,"a":108,"r":4,"p":474000,"u":4389,"j":4592,"w":0.567,"s":1,"l":"https://market-feed.example/home/500421","dom":280},{"d":529,"a":82,"r":3,"p":180000,"u":2195,"j":2186,"w":0.459,"s":1,"l":"https://market-feed.example/home/500553","dom":86},{"d":866,"a":94,"r":3,"p":245000,"u":2606,"j":2660,"w":0.453,"s":1,"l":"https://market-feed.example/home/500566","dom":218},{"d":492,"a":61,"r":3,"p":168000,"u":2754,"j":2600,"w":0.306,"s":0,"l":"","dom":217},{"d":682,"a":94,"r":3,"p":294000,"u":3128,"j":3192,"w":0.248,"s":0,"l":"","dom":121},{"d":817,"a":78,"r":1,"p":339000,"u":4346,"j":4289,"w":0.209,"s":1,"l":"https://market-feed.example/home/500439","dom":237},{"d":991,"a":81,"r":2,"p":260000,"u":3210,"j":3189,"w":0.197,"s":1,"l":"https://market-feed.example/home/500546","dom":213},{"d":818,"a":61,"r":2,"p":235000,"u":3852,"j":3637,"w":0.174,"s":1,"l":"https://market-feed.example/home/500411","dom":224},{"d":898,"a":108,"r":4,"p":351000,"u":3250,"j":3400,"w":0.172,"s":1,"l":"https://market-feed.example/home/500721","dom":258},{"d":1039,"a":79,"r":3,"p":229000,"u":2899,"j":2867,"w":0.155,"s":1,"l":"https://market-feed.example/home/500473","dom":135},{"d":787,"a":65,"r":3,"p":199000,"u":3062,"j":2923,"w":0.136,"s":1,"l":"https://market-feed.example/home/500464","dom":280},{"d":993,"a":84,"r":2,"p":238000,"u":2833,"j":2833,"w":0.123,"s":0,"l":"","dom":37}]},"closings":{"n":2,"margin":null},"portal":{"weeks":[{"w":"2026-07-13","v":75,"f":2,"c":0},{"w":"2026-07-20","v":93,"f":4,"c":0},{"w":"2026-07-27","v":51,"f":2,"c":1},{"w":"2026-08-03","v":46,"f":1,"c":0},{"w":"2026-08-10","v":91,"f":4,"c":0},{"w":"2026-08-17","v":99,"f":2,"c":0},{"w":"2026-08-24","v":34,"f":0,"c":0},{"w":"2026-08-31","v":35,"f":2,"c":1},{"w":"2026-09-07","v":39,"f":2,"c":0},{"w":"2026-09-14","v":45,"f":2,"c":0},{"w":"2026-09-21","v":55,"f":2,"c":0},{"w":"2026-09-28","v":48,"f":0,"c":0},{"w":"2026-10-05","v":61,"f":2,"c":0},{"w":"2026-10-12","v":49,"f":2,"c":0},{"w":"2026-10-19","v":33,"f":2,"c":0},{"w":"2026-10-26","v":43,"f":0,"c":0},{"w":"2026-11-02","v":19,"f":0,"c":0},{"w":"2026-11-09","v":20,"f":0,"c":0},{"w":"2026-11-16","v":20,"f":1,"c":0},{"w":"2026-11-23","v":20,"f":0,"c":0},{"w":"2026-11-30","v":22,"f":1,"c":0}],"views4":82,"contacts4":0,"trend":-43},"agent":{"viewings":1,"exposes":73,"leads":11},"texts":{"en":{"intro":"Flat of 84 m² in Mirador, Altamar, listed for 285,000 € (3,393 €/m²). It has been on the market for 152 days and has received 11 enquiries.","visibility":"Only our agency advertises this home, as a standard listing. Buyers find a single, consistent listing.","leads":"11 enquiries, 36% from Portal A. The last one arrived 9 days ago.","priceLabel":"Above market","price":"The asking price is 11.5% above the reference. Buyers comparing similar homes tend to prioritise better-priced alternatives, so fewer enquiries are to be expected.","comparables":"15 comparable homes within 1.0 km weigh in the estimate (10 active, 5 recently withdrawn). 6 duplicate listings across portals were merged so each home counts once.","withdrawn":"Comparable homes stayed on the market a median of 217 days. There are not enough recent closings in Mirador to show a negotiation margin.","portal":"Over the last four weeks the listing had 82 views (−43% vs the previous four) and 0 e-mail contacts.","agent":"Activity of Noa Ferrer on this property: viewings organised, 1; brochures sent, 73; enquiries handled, 11."},"es":{"intro":"Piso de 84 m² en Mirador, Altamar, a la venta por 285.000 € (3.393 €/m²). Lleva 152 días publicada y ha recibido 11 contactos.","visibility":"Solo nuestra agencia anuncia esta vivienda, como anuncio estándar. Los compradores encuentran un único anuncio coherente.","leads":"11 contactos, el 36% desde Portal A. El último llegó hace 9 días.","priceLabel":"Por encima del mercado","price":"El precio está un 11,5% por encima de la referencia. Los compradores que comparan viviendas similares suelen priorizar alternativas mejor posicionadas, por lo que cabe esperar menos contactos.","comparables":"15 viviendas comparables en un radio de 1,0 km intervienen en la estimación (10 activas, 5 retiradas recientemente). Se han fusionado 6 anuncios duplicados entre portales para que cada vivienda cuente una vez.","withdrawn":"Las viviendas comparables estuvieron publicadas una mediana de 217 días. No hay suficientes cierres recientes en Mirador para mostrar un margen de negociación.","portal":"En las últimas cuatro semanas el anuncio tuvo 82 visitas (−43% frente a las cuatro anteriores) y 0 contactos por e-mail.","agent":"Actividad de Noa Ferrer en esta propiedad: visitas organizadas, 1; dosieres enviados, 73; contactos atendidos, 11."}}},"ui":{"en":{"title":"Market report","reportDate":"Report date","agentLabel":"Prepared for","bedrooms":"bedrooms","print":"Save as PDF","edit":"Edit","editDone":"Done","editPrompt":"Edit key","editOn":"Edit mode: select any paragraph to amend it before sharing. Changes are kept in this browser only.","reset":"Restore original text","s1":"The property","s2":"Portal visibility","s3":"Enquiries","s4":"Price positioning","s5":"Comparable market","s6":"Absorption and closings","s7":"Online performance","s8":"Agent activity","d2":"Position of our listing among the agencies advertising the same home on the main portal.","d3":"Enquiries received since publication, by source.","d4":"Asking price per m² against a reference built from comparable homes, adjusted to this property’s size.","d5":"Homes used for the reference, weighted by similarity, distance and recency. Deselect any home to recalculate.","d6":"Time on market of comparable homes and negotiation margin of recent sales in the district.","d7":"Weekly views and e-mail contacts on the main portal over the last six months.","d8":"Commercial activity recorded for this property.","kAsking":"Asking price","kUnit":"Price per m²","kDays":"Days on market","kLeads":"Enquiries","kLastLead":"Days since last enquiry","kReference":"Market reference","kRange":"Market range (P25–P75)","kConfidence":"Confidence","basedOn":"Based on {n} comparable homes","conf_high":"high","conf_medium":"medium","conf_low":"low","ofAgencies":"position among {n} agencies","soleAgency":"sole agency advertising this home","scaleLow":"Below market","scaleMid":"In line","scaleHigh":"Above market","simTitle":"Price simulator","simHelp":"Move the slider to see how a different asking price would be positioned.","simPrice":"Asking price","cSel":"Use","cDist":"Distance","cArea":"m²","cRooms":"Bed.","cPrice":"Price €","cUnit":"€/m²","cAdj":"Adjusted €/m²","cStatus":"Status","cWeight":"Weight","active":"Active","withdrawn":"Withdrawn","open":"View","recalc":"{n} homes selected · reference {ref} €/m²","selectAll":"Select all","selectNone":"Clear selection","wViews":"Views","wFav":"Saved as favourite","wContacts":"E-mail contacts","weekOf":"Week of {date}","aViewings":"Viewings","aExposes":"Brochures sent","aLeads":"Enquiries handled","notPublished":"There are not enough reliable comparables to publish a price analysis for this property ({reason}). Your agent can prepare a personalised valuation.","footer":"Prepared by the {team} of {company} with market data available on {date}. Figures are indicative and do not constitute a formal valuation."},"es":{"title":"Informe de mercado","reportDate":"Fecha del informe","agentLabel":"Preparado para","bedrooms":"dormitorios","print":"Guardar en PDF","edit":"Editar","editDone":"Hecho","editPrompt":"Clave de edición","editOn":"Modo edición: selecciona cualquier párrafo para ajustarlo antes de compartirlo. Los cambios solo se guardan en este navegador.","reset":"Restaurar el texto original","s1":"La propiedad","s2":"Visibilidad en portales","s3":"Contactos","s4":"Posicionamiento de precio","s5":"Mercado comparable","s6":"Absorción y cierres","s7":"Rendimiento online","s8":"Actividad del agente","d2":"Posición de nuestro anuncio entre las agencias que anuncian la misma vivienda en el portal principal.","d3":"Contactos recibidos desde la publicación, por origen.","d4":"Precio por m² frente a una referencia construida con viviendas comparables, ajustada a la superficie de esta propiedad.","d5":"Viviendas usadas para la referencia, ponderadas por parecido, distancia y actualidad. Desmarca cualquiera para recalcular.","d6":"Tiempo de comercialización de las comparables y margen de negociación de las ventas recientes en el barrio.","d7":"Visitas semanales y contactos por e-mail en el portal principal durante los últimos seis meses.","d8":"Actividad comercial registrada para esta propiedad.","kAsking":"Precio de venta","kUnit":"Precio por m²","kDays":"Días en el mercado","kLeads":"Contactos","kLastLead":"Días sin contactos","kReference":"Referencia de mercado","kRange":"Rango de mercado (P25–P75)","kConfidence":"Confianza","basedOn":"Basada en {n} viviendas comparables","conf_high":"alta","conf_medium":"media","conf_low":"baja","ofAgencies":"posición entre {n} agencias","soleAgency":"única agencia que anuncia esta vivienda","scaleLow":"Bajo mercado","scaleMid":"En línea","scaleHigh":"Sobre mercado","simTitle":"Simulador de precio","simHelp":"Mueve el control para ver cómo quedaría posicionado otro precio de venta.","simPrice":"Precio de venta","cSel":"Usar","cDist":"Distancia","cArea":"m²","cRooms":"Dorm.","cPrice":"Precio €","cUnit":"€/m²","cAdj":"€/m² ajustado","cStatus":"Estado","cWeight":"Peso","active":"Activa","withdrawn":"Retirada","open":"Ver","recalc":"{n} viviendas seleccionadas · referencia {ref} €/m²","selectAll":"Seleccionar todas","selectNone":"Quitar selección","wViews":"Visitas","wFav":"Guardada en favoritos","wContacts":"Contactos por e-mail","weekOf":"Semana del {date}","aViewings":"Visitas presenciales","aExposes":"Dosieres enviados","aLeads":"Contactos atendidos","notPublished":"No hay suficientes comparables fiables para publicar un análisis de precio de esta propiedad ({reason}). Tu agente puede preparar una valoración personalizada.","footer":"Elaborado por el {team} de {company} con los datos de mercado disponibles el {date}. Las cifras son orientativas y no constituyen una tasación."}},"langs":["en","es"],"sources":{"PORTAL_A":{"en":"Portal A","es":"Portal A"},"PORTAL_B":{"en":"Portal B","es":"Portal B"},"PORTAL_C":{"en":"Portal C","es":"Portal C"},"WEBSITE":{"en":"Our website","es":"Nuestra web"},"OTHER":{"en":"Other","es":"Otros"}},"types":{"flat":{"en":"flat","es":"piso"},"house":{"en":"house","es":"casa"},"country":{"en":"country house","es":"casa de campo"}},"tiers":[{"key":"well_below","max":-0.15,"color":"#2e4a68","label":{"en":"Well below market","es":"Muy por debajo del mercado"},"advice":{"en":"The asking price is {pct}% below comparable homes. It should sell fast: check that the owner is not leaving money on the table.","es":"El precio está un {pct}% por debajo de viviendas comparables. Debería venderse rápido: conviene confirmar que el propietario no está perdiendo dinero."}},{"key":"below","max":-0.07,"color":"#56728f","label":{"en":"Below market","es":"Por debajo del mercado"},"advice":{"en":"The asking price is {pct}% below comparable homes: a strong argument for buyers.","es":"El precio está un {pct}% por debajo de viviendas comparables: un argumento fuerte para los compradores."}},{"key":"slightly_below","max":-0.02,"color":"#8ea3b8","label":{"en":"Slightly below market","es":"Ligeramente por debajo"},"advice":{"en":"The asking price is {pct}% below the reference: competitive pricing.","es":"El precio está un {pct}% por debajo de la referencia: un precio competitivo."}},{"key":"in_line","max":0.02,"color":"#bdb6aa","label":{"en":"In line with the market","es":"En línea con el mercado"},"advice":{"en":"The asking price matches what comparable homes are asking. Visibility and presentation now make the difference.","es":"El precio coincide con el de viviendas comparables. Ahora marcan la diferencia la visibilidad y la presentación."}},{"key":"slightly_above","max":0.07,"color":"#d6c19c","label":{"en":"Slightly above market","es":"Ligeramente por encima"},"advice":{"en":"The asking price is {pct}% above the reference: still within the usual negotiation margin.","es":"El precio está un {pct}% por encima de la referencia: dentro del margen habitual de negociación."}},{"key":"above","max":0.12,"color":"#c39d68","label":{"en":"Above market","es":"Por encima del mercado"},"advice":{"en":"The asking price is {pct}% above the reference. Buyers comparing similar homes tend to prioritise better-priced alternatives, so fewer enquiries are to be expected.","es":"El precio está un {pct}% por encima de la referencia. Los compradores que comparan viviendas similares suelen priorizar alternativas mejor posicionadas, por lo que cabe esperar menos contactos."}},{"key":"clearly_above","max":0.2,"color":"#a8763f","label":{"en":"Clearly above market","es":"Claramente por encima"},"advice":{"en":"The asking price is {pct}% above the reference. A price review to {target} would place it inside the market range.","es":"El precio está un {pct}% por encima de la referencia. Revisarlo a {target} lo situaría dentro del rango de mercado."}},{"key":"far_above","max":0.3,"color":"#8a4f33","label":{"en":"Far above market","es":"Muy por encima"},"advice":{"en":"The asking price is {pct}% above the reference. At this level most buyers filter it out: we recommend reviewing it to around {target}.","es":"El precio está un {pct}% por encima de la referencia. A este nivel la mayoría de compradores lo descartan en sus filtros: recomendamos revisarlo a unos {target}."}},{"key":"out_of_market","max":null,"color":"#6a2d24","label":{"en":"Out of market","es":"Fuera de mercado"},"advice":{"en":"The asking price is {pct}% above the reference: the home is out of the market range and will hardly receive offers until the price is reviewed (reference around {target}).","es":"El precio está un {pct}% por encima de la referencia: la vivienda está fuera de mercado y difícilmente recibirá ofertas hasta revisar el precio (referencia en torno a {target})."}}],"editHash":"2be33fca"}</script><script>/* Client side of the HTML report: renders the embedded model, no external libraries or CDNs.
    Language switch, price simulator, comparable selection with live recalculation, edit mode, print to PDF. */
 (function () {
   'use strict';
@@ -81,22 +152,32 @@ footer{color:var(--muted);font-size:12px;margin-top:22px;text-align:center}
   var lang = store('lang') || M.lang;
   var selected = (M.comparables ? M.comparables.rows : []).map(function () { return true; });
   var simPrice = M.property.price;
-  var COLORS = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'];
+  var MONTHS = {
+    en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+    es: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+  };
 
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(LS + k); if (v === null) localStorage.removeItem(LS + k); else localStorage.setItem(LS + k, v); } catch (e) { return null; } }
   function fill(t, v) { return String(t).replace(/\{(\w+)\}/g, function (m, k) { return v[k] !== undefined && v[k] !== null ? v[k] : m; }); }
   function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function n(x) { if (x === null || x === undefined || !isFinite(x)) return '—'; var s = String(Math.abs(Math.round(x))).replace(/\B(?=(\d{3})+(?!\d))/g, lang === 'es' ? '.' : ','); return (x < 0 ? '−' : '') + s; }
   function pct(x, d) { var s = Math.abs(x).toFixed(d === undefined ? 1 : d); return lang === 'es' ? s.replace('.', ',') : s; }
+  function date(iso, short) { var p = String(iso).split('-'), m = MONTHS[lang][+p[1] - 1]; if (short) m = m.slice(0, 3); return (+p[2]) + (lang === 'es' && !short ? ' de ' + m + ' de ' : ' ' + m + ' ') + p[0]; }
   function tr(v) { return v && typeof v === 'object' ? (v[lang] || v.en) : v; }
+  function cap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
   function tierOf(dev) { for (var i = 0; i < TIERS.length; i++) { var mx = TIERS[i].max === null ? Infinity : TIERS[i].max; if (dev < mx) return i; } return TIERS.length - 1; }
   function u() { return UI[lang]; }
   function T(k) { return M.texts[lang][k]; }
-  function para(k, html) { var saved = store('edit:' + lang + ':' + k); return '<p class="t" data-k="' + k + '">' + (saved !== null ? saved : html) + '</p>'; }
-  function sec(i, title, body) { return '<section id="s' + i + '"><h2><span class="n">' + i + '</span>' + esc(title) + '</h2>' + body + '</section>'; }
-  function kpi(l, v, cls) { return '<div class="kpi ' + (cls || '') + '"><div class="l">' + esc(l) + '</div><div class="v">' + v + '</div></div>'; }
+  function para(k, html, cls) { var saved = store('edit:' + lang + ':' + k); return '<p class="t ' + (cls || '') + '" data-k="' + k + '">' + (saved !== null ? saved : html) + '</p>'; }
+  function sec(i, body) {
+    var ui = u();
+    return '<section id="s' + i + '"><header><div class="num">0' + i + '</div><h2>' + esc(ui['s' + i]) + '</h2>' +
+      (ui['d' + i] ? '<p>' + esc(ui['d' + i]) + '</p>' : '') + '</header><div class="body">' + body + '</div></section>';
+  }
+  function fig(l, v, unit, cls, sub) { return '<div class="fig ' + (cls || '') + '"><div class="l">' + esc(l) + '</div><div class="v">' + v + (unit ? '<small>' + unit + '</small>' : '') + '</div>' + (sub ? '<div class="s">' + sub + '</div>' : '') + '</div>'; }
+  function signed(dev) { return (dev >= 0 ? '+' : '−') + pct(Math.abs(dev) * 100) + ' %'; }
 
-  // ---------- reference price from the selected comparables (weighted median of adjusted €/m²) ----------
+  // ---------- reference price from the selected comparables ----------
   function reference() {
     if (!M.comparables) return null;
     var pts = [];
@@ -115,95 +196,98 @@ footer{color:var(--muted);font-size:12px;margin-top:22px;text-align:center}
     return { ref: pts[pts.length - 1][0], n: pts.length };
   }
 
-  // ---------- charts (plain SVG) ----------
-  function donut(items) {
-    var total = items.reduce(function (s, x) { return s + x.n; }, 0), R = 70, r = 46, a0 = -Math.PI / 2, out = '';
-    if (!total) return '';
-    items.forEach(function (x, i) {
-      var a1 = a0 + 2 * Math.PI * x.n / total, gap = items.length > 1 ? 0.025 : 0, s = a0 + gap / 2, e = a1 - gap / 2;
-      var large = e - s > Math.PI ? 1 : 0, p = function (rad, a) { return (90 + rad * Math.cos(a)).toFixed(2) + ' ' + (90 + rad * Math.sin(a)).toFixed(2); };
-      var d = items.length === 1 ? 'M 90 20 A 70 70 0 1 1 89.99 20 L 89.99 44 A 46 46 0 1 0 90 44 Z'
-        : 'M ' + p(R, s) + ' A ' + R + ' ' + R + ' 0 ' + large + ' 1 ' + p(R, e) + ' L ' + p(r, e) + ' A ' + r + ' ' + r + ' 0 ' + large + ' 0 ' + p(r, s) + ' Z';
-      out += '<path d="' + d + '" style="fill:' + COLORS[i % COLORS.length] + '" data-tip="' + esc(tr(SRC[x.key]) + ': ' + x.n + ' (' + x.pct + '%)') + '"></path>';
-      a0 = a1;
-    });
-    return '<svg class="chart" viewBox="0 0 180 180" role="img" aria-label="' + esc(u().s3) + '">' + out +
-      '<text x="90" y="88" text-anchor="middle" style="font-size:26px;font-weight:700;fill:var(--ink)">' + total + '</text>' +
-      '<text x="90" y="108" text-anchor="middle">' + esc(u().kLeads) + '</text></svg>';
+  // ---------- charts (plain HTML / SVG) ----------
+  function sourceBars(items) {
+    var max = Math.max.apply(null, items.map(function (x) { return x.n; })) || 1;
+    return '<div class="hbars">' + items.map(function (x) {
+      return '<div class="hbar"><span>' + esc(tr(SRC[x.key])) + '</span><div class="track"><div class="fill" style="width:' + (100 * x.n / max).toFixed(1) + '%"></div></div>' +
+        '<span class="n"><b>' + x.n + '</b> · ' + x.pct + ' %</span></div>';
+    }).join('') + '</div>';
   }
 
   function weeklyBars(weeks) {
     if (!weeks.length) return '';
-    var W = 640, H = 200, pl = 36, pb = 24, pt = 10, max = Math.max.apply(null, weeks.map(function (w) { return w.v; })) || 1;
-    var step = (W - pl) / weeks.length, bw = Math.max(step - 2, 2), out = '';
-    var nice = Math.ceil(max / 50) * 50 || 50;
-    for (var g = 0; g <= 2; g++) { var y = pt + (H - pt - pb) * (1 - g / 2); out += '<line x1="' + pl + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="#e3e9ec"></line><text x="' + (pl - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + n(nice * g / 2) + '</text>'; }
+    var W = 760, H = 190, pl = 34, pb = 26, pt = 14, max = Math.max.apply(null, weeks.map(function (w) { return w.v; })) || 1;
+    var nice = Math.ceil(max / 25) * 25, step = (W - pl) / weeks.length, bw = Math.max(step * 0.62, 2), out = '';
+    for (var g = 0; g <= 2; g++) {
+      var y = pt + (H - pt - pb) * (1 - g / 2);
+      out += '<line x1="' + pl + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="' + (g ? '#efeae2' : '#1b232a') + '" stroke-width="1"></line>' +
+        '<text x="' + (pl - 8) + '" y="' + (y + 4) + '" text-anchor="end">' + n(nice * g / 2) + '</text>';
+    }
     weeks.forEach(function (w, i) {
-      var h = (H - pt - pb) * w.v / nice, x = pl + i * step + 1, y = H - pb - h;
-      var tip = fill(u().weekOf, { date: w.w }) + ' · ' + u().wViews + ': ' + n(w.v) + ' · ' + u().wFav + ': ' + n(w.f) + ' · ' + u().wContacts + ': ' + n(w.c);
-      out += '<rect class="b" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(h, 0).toFixed(1) + '" rx="' + Math.min(4, bw / 2) + '" fill="var(--brand)" data-tip="' + esc(tip) + '"></rect>';
-      if (w.c > 0) out += '<circle cx="' + (x + bw / 2).toFixed(1) + '" cy="' + (y - 8).toFixed(1) + '" r="4" fill="var(--accent)" stroke="#fff" stroke-width="2" data-tip="' + esc(tip) + '"></circle>';
+      var h = (H - pt - pb) * w.v / nice, x = pl + i * step + (step - bw) / 2, y = H - pb - h;
+      var tip = fill(u().weekOf, { date: date(w.w) }) + ' — ' + u().wViews + ' ' + n(w.v) + ' · ' + u().wFav + ' ' + n(w.f) + ' · ' + u().wContacts + ' ' + n(w.c);
+      out += '<rect class="b" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(h, 0).toFixed(1) + '" fill="#17324a" data-tip="' + esc(tip) + '"></rect>';
+      if (w.c > 0) out += '<circle cx="' + (x + bw / 2).toFixed(1) + '" cy="' + (y - 9).toFixed(1) + '" r="3.5" fill="#a07a45" data-tip="' + esc(tip) + '"></circle>';
     });
-    out += '<text x="' + pl + '" y="' + (H - 6) + '">' + esc(weeks[0].w) + '</text><text x="' + W + '" y="' + (H - 6) + '" text-anchor="end">' + esc(weeks[weeks.length - 1].w) + '</text>';
+    out += '<text x="' + pl + '" y="' + (H - 6) + '">' + esc(date(weeks[0].w, true)) + '</text><text x="' + W + '" y="' + (H - 6) + '" text-anchor="end">' + esc(date(weeks[weeks.length - 1].w, true)) + '</text>';
     return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(u().s7) + '">' + out + '</svg>' +
-      '<ul class="legend" style="display:flex;gap:18px"><li><span class="sw" style="background:var(--brand)"></span>' + esc(u().wViews) + '</li><li><span class="sw" style="background:var(--accent);border-radius:50%"></span>' + esc(u().wContacts) + '</li></ul>';
+      '<ul class="legend"><li><i style="background:#17324a"></i>' + esc(u().wViews) + '</li><li><i style="background:#a07a45;border-radius:50%"></i>' + esc(u().wContacts) + '</li></ul>';
   }
 
-  /** 9-tier scale with the subject's position; deviation clamped to [-25 %, +45 %]. */
+  /** Nine-tier scale with the property's position; deviation clamped to [−25 %, +45 %]. */
   function scale(dev) {
-    var lo = -0.25, hi = 0.45, pos = Math.min(Math.max((dev - lo) / (hi - lo), 0), 1) * 100;
+    var lo = -0.25, hi = 0.45, pos = Math.min(Math.max((dev - lo) / (hi - lo), 0.01), 0.99) * 100;
     var bar = TIERS.map(function (x) { return '<i style="background:' + x.color + '" title="' + esc(tr(x.label)) + '"></i>'; }).join('');
-    return '<div class="scale"><div class="mk" style="left:' + pos.toFixed(1) + '%">' + (dev >= 0 ? '+' : '−') + pct(dev * 100) + '%</div>' +
-      '<div class="bar">' + bar + '</div><div class="ends"><span>' + esc(tr(TIERS[0].label)) + '</span><span>' + esc(tr(TIERS[TIERS.length - 1].label)) + '</span></div></div>';
+    return '<div class="scale"><div class="mk" style="left:' + pos.toFixed(1) + '%">' + esc(signed(dev)) + '</div><div class="bar">' + bar + '</div>' +
+      '<div class="ends"><span>' + esc(u().scaleLow) + '</span><span>' + esc(u().scaleMid) + '</span><span>' + esc(u().scaleHigh) + '</span></div></div>';
   }
 
   // ---------- page ----------
   function render() {
-    var P = M.property, Pr = M.price, L = M.leads, ui = u(), h = '';
+    var P = M.property, Pr = M.price, L = M.leads, ui = u(), h = '', words = String(M.company).split(' ');
     document.documentElement.lang = lang;
-    document.title = ui.title + ' ' + P.id;
-    h += '<header class="top"><svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23" fill="#fff"/><path d="M9 28c5-6 10-6 15 0s10 6 15 0" fill="none" stroke="#0e7c86" stroke-width="4" stroke-linecap="round"/><path d="M9 20c5-6 10-6 15 0s10 6 15 0" fill="none" stroke="#f2994a" stroke-width="4" stroke-linecap="round"/></svg>' +
-      '<div class="grow"><div class="sub">' + esc(M.company) + ' · ' + esc(fill(ui.generated, { date: M.generatedOn })) + '</div><h1>' + esc(ui.title) + ' ' + esc(P.id) + '</h1><div class="sub">' + esc(P.address) + ' · ' + esc(P.district) + ', ' + esc(P.town) + '</div></div>' +
-      '<div class="toolbar">' + D.langs.map(function (l) { return '<button data-lang="' + l + '" class="' + (l === lang ? 'on' : '') + '">' + l.toUpperCase() + '</button>'; }).join('') +
-      '<button data-act="edit">' + esc(document.body.classList.contains('editing') ? ui.editDone : ui.edit) + '</button><button data-act="print">' + esc(ui.print) + '</button></div></header>' +
+    document.title = ui.title + ' · ' + P.id + ' · ' + P.address;
+
+    h += '<div class="mast"><div class="brand"><svg class="mono" viewBox="0 0 40 40" aria-hidden="true"><rect x=".5" y=".5" width="39" height="39" fill="none" stroke="#1b232a"/>' +
+      '<path d="M9 24c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0" fill="none" stroke="#a07a45" stroke-width="1.4"/><path d="M9 18c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0" fill="none" stroke="#1b232a" stroke-width="1.4"/></svg>' +
+      '<div class="wm">' + esc(words[0]) + '<small>' + esc(words.slice(1).join(' ')) + '</small></div></div>' +
+      '<div class="tools">' + D.langs.map(function (l) { return '<button data-lang="' + l + '" class="' + (l === lang ? 'on' : '') + '">' + l.toUpperCase() + '</button>'; }).join('') +
+      '<span class="sep"></span><button data-act="edit">' + esc(document.body.classList.contains('editing') ? ui.editDone : ui.edit) + '</button><button data-act="print">' + esc(ui.print) + '</button></div></div>' +
       '<div class="edit-banner"><span>' + esc(ui.editOn) + '</span><button data-act="reset">' + esc(ui.reset) + '</button></div>';
 
-    h += '<div class="kpis">' + kpi(ui.kAsking, n(P.price) + ' €') + kpi(ui.kUnit, n(P.unit) + ' €') + kpi(ui.kDays, n(P.daysOnMarket)) +
-      kpi(ui.kLeads, n(L.total)) + kpi(ui.kLastLead, n(L.daysSinceLast), L.daysSinceLast >= 20 ? 'alert' : '') + '</div>';
+    h += '<div class="title"><div><p class="eyebrow">' + esc(ui.title) + ' · ' + esc(P.id) + '</p><h1>' + esc(P.address) + '</h1>' +
+      '<div class="loc">' + esc(P.district) + ', ' + esc(P.town) + ' · ' + esc(cap(tr(TYPES[P.type]))) + ' · ' + n(P.area) + ' m² · ' + n(P.rooms) + ' ' + esc(ui.bedrooms) + '</div></div>' +
+      '<div class="date">' + esc(ui.reportDate) + '<b>' + esc(date(M.generatedOn)) + '</b>' + esc(ui.agentLabel) + ': ' + esc(P.agent) + '</div></div>';
 
-    h += sec(1, ui.s1, para('intro', esc(T('intro'))));
+    h += '<div class="strip">' + fig(ui.kAsking, n(P.price), '€') + fig(ui.kUnit, n(P.unit), '€/m²') + fig(ui.kDays, n(P.daysOnMarket)) +
+      fig(ui.kLeads, n(L.total)) + fig(ui.kLastLead, n(L.daysSinceLast), '', L.daysSinceLast >= 20 ? 'alert' : '') + '</div>';
 
-    var V = M.visibility, dots = '';
-    if (V.published) { for (var i = 1; i <= Math.min(V.agencies, 8); i++) dots += '<span class="' + (i === V.rank ? 'us' : '') + '" title="#' + i + '"></span>'; }
-    h += sec(2, ui.s2, (dots ? '<div class="dots" aria-hidden="true">' + dots + '</div>' : '') + para('visibility', esc(T('visibility'))));
+    h += sec(1, para('intro', esc(T('intro')), 'lead'));
 
-    var leg = L.bySource.map(function (x, i) { return '<li><span class="sw" style="background:' + COLORS[i % COLORS.length] + '"></span>' + esc(tr(SRC[x.key])) + '<span class="c">' + x.n + ' · ' + x.pct + '%</span></li>'; }).join('');
-    h += sec(3, ui.s3, L.total ? '<div class="cols"><div>' + donut(L.bySource) + '</div><div><ul class="legend">' + leg + '</ul>' + para('leads', esc(T('leads'))) + '</div></div>' : para('leads', esc(T('leads'))));
+    var V = M.visibility, vis = '';
+    if (V.published) {
+      var lad = ''; for (var i = 1; i <= Math.min(V.agencies, 10); i++) lad += '<i class="' + (i === V.rank ? 'us' : '') + '"></i>';
+      vis = '<div class="rank"><span class="big">' + V.rank + '</span><span class="of">' + esc(V.agencies <= 1 ? ui.soleAgency : fill(ui.ofAgencies, { n: V.agencies })) + '</span></div><div class="ladder" aria-hidden="true">' + lad + '</div>';
+    }
+    h += sec(2, vis + para('visibility', esc(T('visibility'))));
+
+    h += sec(3, (L.total ? sourceBars(L.bySource) : '') + para('leads', esc(T('leads'))));
 
     if (Pr.published) {
-      var R = reference(), ref = R ? R.ref : Pr.reference, dev = P.unit / ref - 1, ti = tierOf(dev);
-      h += sec(4, ui.s4, '<div class="kpis">' + kpi(ui.kReference, n(ref) + ' €/m²') + kpi(ui.kRange, n(Pr.p25) + ' – ' + n(Pr.p75) + ' €/m²') +
-        kpi(ui.kConfidence, esc(ui['conf_' + Pr.confidence])) + '</div>' +
-        '<span class="pill" style="background:' + TIERS[ti].color + '">' + esc(tr(TIERS[ti].label)) + '</span>' + scale(dev) +
-        para('price', esc(fill(tr(TIERS[ti].advice), { pct: pct(Math.abs(dev) * 100), target: n(Pr.target) + ' €' }))) +
+      var R = reference(), ref = R ? R.ref : Pr.reference, dev = P.unit / ref - 1, t = TIERS[tierOf(dev)];
+      h += sec(4, '<div class="row">' + fig(ui.kReference, n(ref), '€/m²') + fig(ui.kRange, n(Pr.p25) + ' – ' + n(Pr.p75), '€/m²') +
+        fig(ui.kConfidence, esc(cap(ui['conf_' + Pr.confidence])), '', '', esc(fill(ui.basedOn, { n: R ? R.n : 0 }))) + '</div>' +
+        '<div class="verdict"><span class="sw" style="background:' + t.color + '"></span>' + esc(tr(t.label)) + '</div>' + scale(dev) +
+        para('price', esc(fill(tr(t.advice), { pct: pct(Math.abs(dev) * 100), target: n(Pr.target) + ' €' }))) +
         '<div class="sim" id="sim"></div>');
-    } else h += sec(4, ui.s4, '<div class="note">' + para('price', esc(T('price'))) + '</div>');
+    } else h += sec(4, '<div class="note">' + para('price', esc(T('price'))) + '</div>');
 
     if (M.comparables) {
       var rows = M.comparables.rows.map(function (r, i) {
         return '<tr class="' + (selected[i] ? '' : 'off') + '"><td><input type="checkbox" data-i="' + i + '"' + (selected[i] ? ' checked' : '') + ' aria-label="' + esc(ui.cSel) + '"></td>' +
-          '<td>' + n(r.d) + ' m</td><td>' + n(r.a) + '</td><td>' + (r.r || '—') + '</td><td>' + n(r.p) + ' €</td><td>' + n(r.u) + '</td><td><b>' + n(r.j) + '</b></td>' +
-          '<td class="st">' + esc(r.s ? ui.active : ui.withdrawn) + (r.l ? ' · <a href="' + esc(r.l) + '" target="_blank" rel="noopener">' + esc(ui.open) + '</a>' : '') + '</td>' +
-          '<td><span class="wbar" style="width:' + Math.round(4 + 46 * r.w) + 'px"></span></td></tr>';
+          '<td>' + n(r.d) + ' m</td><td>' + n(r.a) + '</td><td>' + (r.r || '—') + '</td><td>' + n(r.p) + '</td><td>' + n(r.u) + '</td><td><b>' + n(r.j) + '</b></td>' +
+          '<td class="l">' + esc(r.s ? ui.active : ui.withdrawn) + (r.l ? ' · <a href="' + esc(r.l) + '" target="_blank" rel="noopener">' + esc(ui.open) + '</a>' : '') + '</td>' +
+          '<td class="l"><span class="wbar" style="width:' + Math.round(4 + 56 * r.w) + 'px"></span></td></tr>';
       }).join('');
-      h += sec(5, ui.s5, para('comparables', esc(T('comparables'))) +
+      h += sec(5, para('comparables', esc(T('comparables'))) +
         (Pr.published ? '<div class="recalc"><span class="msg" id="recalc"></span><button data-act="all">' + esc(ui.selectAll) + '</button><button data-act="none">' + esc(ui.selectNone) + '</button></div>' : '') +
-        '<div class="tbl-wrap"><table><thead><tr><th>' + esc(ui.cSel) + '</th><th>' + esc(ui.cDist) + '</th><th>' + esc(ui.cArea) + '</th><th>' + esc(ui.cRooms) + '</th><th>' + esc(ui.cPrice) + '</th><th>' + esc(ui.cUnit) + '</th><th>' + esc(ui.cAdj) + '</th><th style="text-align:left">' + esc(ui.cStatus) + '</th><th>' + esc(ui.cWeight) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>');
-      h += sec(6, ui.s6, para('withdrawn', esc(T('withdrawn'))));
+        '<div class="tbl-wrap"><table><thead><tr><th>' + esc(ui.cSel) + '</th><th>' + esc(ui.cDist) + '</th><th>' + esc(ui.cArea) + '</th><th>' + esc(ui.cRooms) + '</th><th>' + esc(ui.cPrice) + '</th><th>' + esc(ui.cUnit) + '</th><th>' + esc(ui.cAdj) + '</th><th class="l">' + esc(ui.cStatus) + '</th><th class="l">' + esc(ui.cWeight) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>');
+      h += sec(6, para('withdrawn', esc(T('withdrawn'))));
     }
-    h += sec(7, ui.s7, weeklyBars(M.portal.weeks) + para('portal', esc(T('portal'))));
-    h += sec(8, ui.s8, '<div class="kpis">' + kpi(ui.aViewings, n(M.agent.viewings)) + kpi(ui.aExposes, n(M.agent.exposes)) + kpi(ui.aLeads, n(M.agent.leads)) + '</div>' + para('agent', esc(T('agent'))));
-    h += '<footer>' + esc(fill(ui.footer, { team: tr(M.team), company: M.company, date: M.generatedOn })) + '</footer>';
+    h += sec(7, weeklyBars(M.portal.weeks) + para('portal', esc(T('portal'))));
+    h += sec(8, '<div class="row">' + fig(ui.aViewings, n(M.agent.viewings)) + fig(ui.aExposes, n(M.agent.exposes)) + fig(ui.aLeads, n(M.agent.leads)) + '</div>' + para('agent', esc(T('agent'))));
+    h += '<footer><span>' + esc(fill(ui.footer, { team: tr(M.team), company: M.company, date: date(M.generatedOn) })) + '</span><span class="wm">' + esc(M.company) + '</span></footer>';
 
     document.getElementById('app').innerHTML = h;
     if (document.body.classList.contains('editing')) setEditable(true);
@@ -221,10 +305,10 @@ footer{color:var(--muted);font-size:12px;margin-top:22px;text-align:center}
     var R = reference(), ref = R ? R.ref : M.price.reference, P = M.property, ui = u();
     var unit = simPrice / P.area, dev = unit / ref - 1, t = TIERS[tierOf(dev)];
     var lo = Math.round(P.price * 0.7 / 5000) * 5000, hi = Math.round(P.price * 1.15 / 5000) * 5000;
-    if (!box.firstChild) box.innerHTML = '<b>' + esc(ui.simTitle) + '</b><div style="font-size:13px;color:var(--muted)">' + esc(ui.simHelp) + '</div>' +
-      '<input type="range" id="simr" min="' + lo + '" max="' + hi + '" step="5000" value="' + simPrice + '" aria-label="' + esc(ui.simPrice) + '"><div class="row" id="simo"></div>';
+    if (!box.firstChild) box.innerHTML = '<div class="h">' + esc(ui.simTitle) + '</div><div style="font-size:13px;color:var(--muted);margin-top:4px">' + esc(ui.simHelp) + '</div>' +
+      '<input type="range" id="simr" min="' + lo + '" max="' + hi + '" step="5000" value="' + simPrice + '" aria-label="' + esc(ui.simPrice) + '"><div class="out" id="simo"></div>';
     document.getElementById('simo').innerHTML = '<span class="big">' + n(simPrice) + ' €</span><span>' + n(unit) + ' €/m²</span>' +
-      '<span>' + (dev >= 0 ? '+' : '−') + pct(Math.abs(dev) * 100) + '%</span><span class="pill" style="background:' + t.color + '">' + esc(tr(t.label)) + '</span>';
+      '<span>' + esc(signed(dev)) + '</span><span class="tag"><i style="background:' + t.color + '"></i>' + esc(tr(t.label)) + '</span>';
   }
 
   // ---------- edit mode (cosmetic: edits live in this browser's localStorage) ----------

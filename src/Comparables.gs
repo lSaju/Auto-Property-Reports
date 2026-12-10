@@ -133,7 +133,7 @@ function mergeDuplicates_(recs) {
       out.push(r);
     });
   });
-  if (merged && typeof log_ === 'function') log_('   🔗 Market feed: ' + merged + ' duplicate listings merged');
+  if (merged && typeof log_ === 'function') log_('INFO  Market feed: ' + merged + ' duplicate listings merged');
   return out;
 }
 

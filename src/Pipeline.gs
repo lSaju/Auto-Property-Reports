@@ -30,7 +30,7 @@ function log_(msg) { LOG_LINES_.push(msg); if (typeof Logger !== 'undefined') Lo
 
 function dailyRun() {
   withLock_(function () {
-    if (getRunState_()) { log_('⚠️ A run is already in progress: continuing it'); return processBatch_(); }
+    if (getRunState_()) { log_('WARN  A run is already in progress: continuing it'); return processBatch_(); }
     prepareRun_();
     processBatch_();
   });
@@ -46,7 +46,7 @@ function installTriggers() {
   var c = getConfig_();
   deleteTriggers_('dailyRun');
   ScriptApp.newTrigger('dailyRun').timeBased().everyDays(1).atHour(c.RUN_HOUR).inTimezone(c.TIMEZONE).create();
-  log_('⏰ dailyRun scheduled every day at ' + c.RUN_HOUR + ':00 (' + c.TIMEZONE + ')');
+  log_('INFO  dailyRun scheduled every day at ' + c.RUN_HOUR + ':00 (' + c.TIMEZONE + ')');
 }
 
 /** Manual report for one property, outside the daily run: returns the Drive file URL. */
@@ -70,7 +70,7 @@ function onOpen() {
 function prepareRun_() {
   var c = getConfig_(), started = nowMs_();
   var runId = isoDate_(todayMs_()) + '_' + (c.FIXED_NOW ? pad2_(c.RUN_HOUR) + '00' : Utilities.formatDate(new Date(), c.TIMEZONE, 'HHmm'));
-  log_('▶️ Run ' + runId + (c.TEST_MODE ? ' (TEST MODE)' : ''));
+  log_('START Run ' + runId + (c.TEST_MODE ? ' (TEST MODE)' : ''));
   var folder = dayFolder_();
   var data = loadDayData_(folder), idx = indexData_(data);
   var jobs = [], seen = {};
@@ -80,7 +80,7 @@ function prepareRun_() {
     for (var r = 1; r < values.length; r++) {
       if (String(values[r][H.status]).trim() !== REQ_STATUS.PENDING) continue;
       var pid = String(values[r][H.property_id]).trim().toUpperCase();
-      if (!idx.properties[pid]) { sh.getRange(r + 1, H.status + 1).setValue(REQ_STATUS.NOT_FOUND); log_('   ❓ Row ' + (r + 1) + ': ' + pid + ' not in the portfolio'); continue; }
+      if (!idx.properties[pid]) { sh.getRange(r + 1, H.status + 1).setValue(REQ_STATUS.NOT_FOUND); log_('WARN  Row ' + (r + 1) + ': ' + pid + ' not in the portfolio'); continue; }
       jobs.push({ kind: 'form', propertyId: pid, lang: parseLang_(values[r][H.language]), requester: String(values[r][H.agent_email]).trim(), row: r + 1 });
       sh.getRange(r + 1, H.status + 1).setValue(REQ_STATUS.QUEUED);
       seen[pid] = true;
@@ -99,7 +99,7 @@ function prepareRun_() {
     if (c.TEST_MAX_PROPERTIES > 0) sweep = sweep.slice(0, c.TEST_MAX_PROPERTIES);
     jobs = jobs.concat(sweep);
   }
-  log_('   📋 ' + formJobs + ' form requests + ' + (jobs.length - formJobs) + ' sweep reports');
+  log_('INFO  ' + formJobs + ' form requests + ' + (jobs.length - formJobs) + ' sweep reports');
   writeJson_(folder, '_jobs_' + runId + '.json', jobs);
   setRunState_({ runId: runId, folderId: folder.getId(), cursor: 0, started: started, batches: 0,
                  formJobs: formJobs, sweepJobs: jobs.length - formJobs, reports: 0, errors: 0, notPublished: 0, bytes: data.bytes || 0 });
@@ -111,7 +111,7 @@ function loadDayData_(folder) {
   if (cached) return cached;
   var data = loadDailyData_();
   writeJson_(folder, '_data.json', data);
-  log_('   💾 Data loaded and cached (' + Math.round((data.bytes || 0) / 1048576) + ' MB processed)');
+  log_('INFO  Data loaded and cached (' + Math.round((data.bytes || 0) / 1048576) + ' MB processed)');
   return data;
 }
 
@@ -137,18 +137,18 @@ function processBatch_() {
                  mail.html, file.getId(), file.getName(), file.getUrl(), m.price.published ? 'yes' : 'no', job.row || '', '', '']);
       st.reports++;
       if (!m.price.published) st.notPublished++;
-      log_('   ✅ ' + job.kind + ' ' + m.id + ' (' + m.lang + ')' + (m.price.published ? '' : ' · price not published'));
+      log_('OK    ' + job.kind + ' ' + m.id + ' (' + m.lang + ')' + (m.price.published ? '' : ' · price not published'));
     } catch (e) {
       st.errors++;
       rows.push([st.runId, isoDate_(todayMs_()), 'ERROR', job.kind, job.propertyId, job.lang, '', '', '', '', '', '', '', '', '', job.row || '', '', String(e && e.message || e)]);
-      log_('   ❌ ' + job.propertyId + ': ' + (e && e.message || e));
+      log_('ERROR ' + job.propertyId + ': ' + (e && e.message || e));
     }
   }
   if (rows.length) outbox.getRange(outbox.getLastRow() + 1, 1, rows.length, OUTBOX_HEADERS.length).setValues(rows);
   if (st.cursor < jobs.length) {
     setRunState_(st);
     ScriptApp.newTrigger('continueRun').timeBased().after(60 * 1000).create();
-    log_('   ⏸️ Time budget reached at ' + st.cursor + '/' + jobs.length + ': continuing in 1 minute');
+    log_('PAUSE Time budget reached at ' + st.cursor + '/' + jobs.length + ': continuing in 1 minute');
     return st;
   }
   return finaliseRun_(st);
@@ -166,19 +166,19 @@ function finaliseRun_(st) {
     st.formJobs, st.sweepJobs, st.reports, st.errors, st.notPublished, st.batches, st.bytes, cost]);
   purgeOldFolders_();
   setRunState_(null);
-  log_('🏁 ' + st.reports + ' reports queued, ' + st.errors + ' errors, ' + st.batches + ' batch(es), BigQuery ≈ ' + cost + ' USD');
+  log_('END   ' + st.reports + ' reports queued, ' + st.errors + ' errors, ' + st.batches + ' batch(es), BigQuery ≈ ' + cost + ' USD');
   return st;
 }
 
 /** Tells n8n there is a batch to send. If it fails, n8n's own hourly schedule picks the batch up anyway. */
 function notifyN8n_(st) {
   var c = getConfig_();
-  if (!c.N8N_WEBHOOK_URL) { log_('   ℹ️ No webhook configured: the n8n schedule will send the batch'); return; }
+  if (!c.N8N_WEBHOOK_URL) { log_('INFO  No webhook configured: the n8n schedule will send the batch'); return; }
   try {
     var res = UrlFetchApp.fetch(c.N8N_WEBHOOK_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
       headers: { 'X-Webhook-Token': c.N8N_WEBHOOK_TOKEN }, payload: JSON.stringify({ batch_id: st.runId, reports: st.reports }) });
-    log_('   📨 n8n webhook: HTTP ' + res.getResponseCode());
-  } catch (e) { log_('   ⚠️ n8n webhook failed (' + e.message + '): the schedule will retry'); }
+    log_('INFO  n8n webhook: HTTP ' + res.getResponseCode());
+  } catch (e) { log_('WARN  n8n webhook failed (' + e.message + '): the schedule will retry'); }
 }
 
 /** Day folders are named YYYY-MM-DD; the ones older than RETENTION_DAYS go to the bin. */
@@ -188,7 +188,7 @@ function purgeOldFolders_() {
     var f = it.next(), d = parseDate_(f.getName());
     if (/^\d{4}-\d{2}-\d{2}$/.test(f.getName()) && d < limit) { f.setTrashed(true); n++; }
   }
-  if (n) log_('   🧹 ' + n + ' folder(s) older than ' + c.RETENTION_DAYS + ' days deleted');
+  if (n) log_('INFO  ' + n + ' folder(s) older than ' + c.RETENTION_DAYS + ' days deleted');
 }
 
 // ---------------------------------------------------------------------------
@@ -197,7 +197,7 @@ function purgeOldFolders_() {
 
 function withLock_(fn) {
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(30 * 1000)) { log_('⛔ Another execution holds the lock'); return null; }
+  if (!lock.tryLock(30 * 1000)) { log_('WARN  Another execution holds the lock'); return null; }
   try { return fn(); } finally { lock.releaseLock(); }
 }
 

@@ -19,7 +19,7 @@ function loadDailyData_() {
   ['properties', 'leads', 'positioning', 'weekly', 'market', 'closings'].forEach(function (name) {
     var r = bqQuery_(sql_(name));
     out[name] = r.rows; out.bytes += r.bytes;
-    log_('   📥 ' + name + ': ' + r.rows.length + ' rows');
+    log_('INFO  ' + name + ': ' + r.rows.length + ' rows');
   });
   return out;
 }

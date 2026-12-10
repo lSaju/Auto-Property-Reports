@@ -69,12 +69,12 @@ before a listing goes stale, instead of finding out at the monthly review.
 | # | Section | What it shows | Criteria |
 |---|---|---|---|
 | 1 | The property | Type, size, price, days on market, enquiries | |
-| 2 | Visibility | How many agencies advertise the same home on the main portal and our position | Exclusive / shown first / behind another agency |
+| 2 | Portal visibility | How many agencies advertise the same home on the main portal and our position | Exclusive / shown first / behind another agency |
 | 3 | Enquiries | Donut by source, days since the last one | Alert from day 20 |
-| 4 | Price per m² | Market reference, P25–P75 range, confidence, 9-tier scale, **price simulator** | Not published when confidence is low |
-| 5 | Comparables | Every comparable home with distance, size, price, adjusted €/m² and weight; **untick homes and the reference recalculates** | Duplicates across portals merged |
-| 6 | Withdrawn and closings | How long comparables stayed on the market; negotiation margin of recent closings in the district | Margin only with 3+ closings |
-| 7 | Portal activity | Weekly views and e-mail contacts (26 weeks), last 4 weeks vs previous 4 | |
+| 4 | Price positioning | Market reference, P25–P75 range, confidence, 9-tier scale, **price simulator** | Not published when confidence is low |
+| 5 | Comparable market | Every comparable home with distance, size, price, adjusted €/m² and weight; **untick homes and the reference recalculates** | Duplicates across portals merged |
+| 6 | Absorption and closings | How long comparables stayed on the market; negotiation margin of recent closings in the district | Margin only with 3+ closings |
+| 7 | Online performance | Weekly views and e-mail contacts (26 weeks), last 4 weeks vs previous 4 | |
 | 8 | Agent activity | Viewings, brochures, enquiries handled | |
 
 The agent can switch language, edit any paragraph before sharing (edit mode, saved in their browser) and save it as PDF.

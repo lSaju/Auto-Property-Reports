@@ -142,7 +142,7 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''}
   test('sweep: to = listing agent, subject says how many days', () => {
     const e = G.buildEmail_(m, { kind: 'sweep', days: 9 });
     assert.equal(e.to, 'noa.ferrer@brisahomes.example');
-    assert.match(e.subject, /^\d+ days without enquiries/);
+    assert.match(e.subject, /^Market report BH-1078 · [0-9]+ days without enquiries$/);
   });
   test('CC exclusions and BCC per recipient', () => {
     G.setConfig_({ CC_EXCLUDED: ['MARTA.VIDAL@brisahomes.example'], BCC_BY_RECIPIENT: { 'noa.ferrer@brisahomes.example': 'coach@brisahomes.example' } });

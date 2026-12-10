@@ -69,12 +69,12 @@ antes de que el anuncio se queme, en lugar de enterarse en la revisión mensual.
 | # | Sección | Qué muestra | Criterio |
 |---|---|---|---|
 | 1 | La propiedad | Tipo, superficie, precio, días publicada, contactos | |
-| 2 | Visibilidad | Cuántas agencias anuncian la misma vivienda en el portal principal y nuestra posición | Exclusiva / primera / detrás de otra agencia |
+| 2 | Visibilidad en portales | Cuántas agencias anuncian la misma vivienda en el portal principal y nuestra posición | Exclusiva / primera / detrás de otra agencia |
 | 3 | Contactos | Donut por origen, días desde el último | Aviso desde el día 20 |
-| 4 | Precio por m² | Referencia de mercado, rango P25–P75, confianza, escala de 9 tramos, **simulador de precio** | No se publica si la confianza es baja |
-| 5 | Comparables | Cada vivienda comparable con distancia, superficie, precio, €/m² ajustado y peso; **desmarca viviendas y la referencia se recalcula** | Duplicados entre portales fusionados |
-| 6 | Retiradas y cierres | Cuánto tiempo estuvieron publicadas las comparables; margen de negociación de los cierres recientes del barrio | Margen solo con 3 o más cierres |
-| 7 | Actividad en portales | Visitas semanales y contactos por e-mail (26 semanas), últimas 4 semanas frente a las 4 anteriores | |
+| 4 | Posicionamiento de precio | Referencia de mercado, rango P25–P75, confianza, escala de 9 tramos, **simulador de precio** | No se publica si la confianza es baja |
+| 5 | Mercado comparable | Cada vivienda comparable con distancia, superficie, precio, €/m² ajustado y peso; **desmarca viviendas y la referencia se recalcula** | Duplicados entre portales fusionados |
+| 6 | Absorción y cierres | Cuánto tiempo estuvieron publicadas las comparables; margen de negociación de los cierres recientes del barrio | Margen solo con 3 o más cierres |
+| 7 | Rendimiento online | Visitas semanales y contactos por e-mail (26 semanas), últimas 4 semanas frente a las 4 anteriores | |
 | 8 | Actividad del agente | Visitas presenciales, dosieres, contactos atendidos | |
 
 El agente puede cambiar de idioma, editar cualquier párrafo antes de compartirlo (modo edición, guardado en su navegador) y guardarlo como PDF.

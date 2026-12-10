@@ -27,7 +27,7 @@ const SHOTS = [
   { f: '07-spanish', p: 'demo/reports/BH-1120_2026-12-07_es.html', lang: 'es' },
   { f: '08-price-not-published', p: 'demo/reports/BH-1135_2026-12-07_es.html', lang: 'en', at: '#s4' },
   { f: '09-mobile', p: 'demo/reports/BH-1166_2026-12-07_en.html', w: 390, h: 844, mobile: true },
-  { f: '10-email-sweep', p: 'demo/index.html', at: '.grid', js: 'show(4)' },
+  { f: '10-email-sweep', p: 'demo/index.html', at: '#outbox', js: 'show(4)' },
 ];
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
