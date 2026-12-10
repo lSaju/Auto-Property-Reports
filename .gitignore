@@ -1,0 +1,29 @@
+# Real configuration: never in the repository (the template is config.example.js)
+src/config.js
+config.js
+.env
+.env.*
+
+# clasp: script ID and credentials
+.clasp.json
+.clasprc.json
+**/.clasprc.json
+creds.json
+credentials*.json
+client_secret*.json
+token*.json
+*.pem
+*.key
+
+# Real data and exports (the only data in the repository is the generated src/SampleData.gs)
+*.csv
+*.xlsx
+*.xls
+*.pdf
+
+# System and editors
+node_modules/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

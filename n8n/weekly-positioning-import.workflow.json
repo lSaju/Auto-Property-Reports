@@ -1,0 +1,372 @@
+{
+  "name": "Property reports · weekly positioning import",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Weekly portal positioning import\nEvery week the main portal provides a positioning export: for each of our listings, how many agencies advertise the same home and in which position ours appears.\n\nThis workflow takes the file from a form upload, normalises it, matches it to our portfolio, loads it into the warehouse table `portal_positioning` (read by the report, section 2) and returns a per-team summary.\n\nTemplate: connect your own credentials and replace the `REPLACE_WITH_...` values.",
+        "width": 560,
+        "height": 240
+      },
+      "id": "00000000-0000-4000-8000-000000000102",
+      "name": "Note 101",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -200,
+        -280
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Weekly positioning file",
+        "formDescription": "Upload the export of the main portal (XLSX or CSV).",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "File",
+              "fieldType": "file",
+              "acceptFileTypes": ".xlsx,.csv",
+              "requiredField": true,
+              "multipleFiles": false
+            },
+            {
+              "fieldLabel": "File date",
+              "fieldType": "date",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000103",
+      "name": "Upload weekly file",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "binaryPropertyName": "File",
+        "options": {
+          "headerRow": true
+        }
+      },
+      "id": "00000000-0000-4000-8000-000000000104",
+      "name": "Read spreadsheet",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalises the portal's weekly positioning export (column names vary between exports).\n// One row per listing: ad id, our rank among the agencies that advertise the same home, package, agencies.\nconst pick = (r, names) => { for (const n of names) { const k = Object.keys(r).find(x => x.trim().toLowerCase() === n); if (k && r[k] !== '') return r[k]; } return null; };\nconst fileDate = $('Upload weekly file').first().json['File date'];\nreturn $input.all().map(({ json: r }) => ({ json: {\n  portal_ad_id: String(pick(r, ['ad id', 'listing id', 'id']) || '').trim(),\n  rank: Number(pick(r, ['position', 'rank'])) - 1,\n  package: String(pick(r, ['package', 'product']) || 'regular').toLowerCase().replace(/\\W+/g, '_'),\n  agencies: Number(pick(r, ['agencies', 'advertisers'])) || 1,\n  file_date: fileDate,\n} })).filter(x => x.json.portal_ad_id);"
+      },
+      "id": "00000000-0000-4000-8000-000000000105",
+      "name": "Normalise columns",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "projectId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_GCP_PROJECT"
+        },
+        "sqlQuery": "SELECT p.property_id, p.portal_ad_id, a.team FROM `REPLACE_WITH_GCP_PROJECT.real_estate.properties` p JOIN `REPLACE_WITH_GCP_PROJECT.real_estate.agents` a USING (agent_id) WHERE p.portal_ad_id IS NOT NULL",
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000106",
+      "name": "Our portfolio",
+      "type": "n8n-nodes-base.googleBigQuery",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "fieldsToMatchString": "portal_ad_id",
+        "joinMode": "keepMatches",
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000107",
+      "name": "Match by ad id",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        680,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.rank }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000108",
+      "name": "Valid rows",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "sortFieldsUi": {
+          "sortField": [
+            {
+              "fieldName": "team"
+            },
+            {
+              "fieldName": "rank"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000109",
+      "name": "Sort by team",
+      "type": "n8n-nodes-base.sort",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "projectId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_GCP_PROJECT"
+        },
+        "datasetId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "real_estate"
+        },
+        "tableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "portal_positioning"
+        },
+        "dataMode": "define",
+        "fieldsUi": {
+          "values": [
+            {
+              "fieldId": "property_id",
+              "fieldValue": "={{ $json.property_id }}"
+            },
+            {
+              "fieldId": "rank",
+              "fieldValue": "={{ $json.rank }}"
+            },
+            {
+              "fieldId": "package",
+              "fieldValue": "={{ $json.package }}"
+            },
+            {
+              "fieldId": "agencies",
+              "fieldValue": "={{ $json.agencies }}"
+            },
+            {
+              "fieldId": "file_date",
+              "fieldValue": "={{ $json.file_date }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000110",
+      "name": "Load into portal_positioning",
+      "type": "n8n-nodes-base.googleBigQuery",
+      "typeVersion": 2.1,
+      "position": [
+        1340,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_HISTORY_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Positioning"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000111",
+      "name": "Weekly history",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1340,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Weekly summary per team: listings, how many are shown first, and the package mix.\nconst by = {};\nfor (const { json: r } of $input.all()) {\n  const t = by[r.team] ??= { team: r.team, listings: 0, first: 0, packages: {} };\n  t.listings++; if (r.rank === 0) t.first++; t.packages[r.package] = (t.packages[r.package] || 0) + 1;\n}\nconst rows = Object.values(by).sort((a, b) => a.team.localeCompare(b.team));\nconst css = 'font-family:Segoe UI,Roboto,sans-serif;color:#24323a';\nconst html = '<div style=\"' + css + '\"><h2 style=\"color:#0e7c86\">Weekly positioning</h2><table cellpadding=\"6\" style=\"border-collapse:collapse\">' +\n  '<tr style=\"background:#eef4f5\"><th align=\"left\">Team</th><th>Listings</th><th>Shown first</th><th align=\"left\">Packages</th></tr>' +\n  rows.map(r => '<tr><td>' + r.team + '</td><td align=\"right\">' + r.listings + '</td><td align=\"right\">' + Math.round(100 * r.first / r.listings) + '%</td><td>' +\n    Object.entries(r.packages).map(([k, v]) => k + ' ' + v).join(' · ') + '</td></tr>').join('') + '</table></div>';\nreturn [{ json: { html, teams: rows.length } }];"
+      },
+      "id": "00000000-0000-4000-8000-000000000112",
+      "name": "Summary per team",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        200
+      ]
+    }
+  ],
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  },
+  "active": false,
+  "tags": [],
+  "connections": {
+    "Upload weekly file": {
+      "main": [
+        [
+          {
+            "node": "Read spreadsheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Our portfolio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read spreadsheet": {
+      "main": [
+        [
+          {
+            "node": "Normalise columns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise columns": {
+      "main": [
+        [
+          {
+            "node": "Match by ad id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Our portfolio": {
+      "main": [
+        [
+          {
+            "node": "Match by ad id",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Match by ad id": {
+      "main": [
+        [
+          {
+            "node": "Valid rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid rows": {
+      "main": [
+        [
+          {
+            "node": "Sort by team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sort by team": {
+      "main": [
+        [
+          {
+            "node": "Load into portal_positioning",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Weekly history",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly history": {
+      "main": [
+        [
+          {
+            "node": "Summary per team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

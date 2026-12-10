@@ -1,0 +1,251 @@
+/**
+ * PIPELINE
+ * ---------------------------------------------------------------------------
+ * dailyRun()      time trigger, every morning at RUN_HOUR
+ *   1. prepare    load the day's data once (BigQuery -> JSON cache in Drive) and build the job list:
+ *                 - form requests in "Pending"  -> "In queue"
+ *                 - proactive sweep: listings that reach day 20, 31, 61, 91... without an enquiry
+ *   2. batches    for each job: model -> HTML report in today's Drive folder -> outbox row.
+ *                 Stops after BATCH_SECONDS and re-schedules itself (continueRun) to stay under
+ *                 Apps Script's 6-minute limit; the cursor lives in Script Properties.
+ *   3. finalise   pings the n8n webhook (n8n sends the e-mails and marks rows SENT / requests Done),
+ *                 writes the run log (counts, BigQuery bytes and cost) and deletes folders older
+ *                 than RETENTION_DAYS.
+ * A script lock prevents two runs from overlapping.
+ */
+
+var REQ_STATUS = { PENDING: 'Pending', QUEUED: 'In queue', DONE: 'Done', NOT_FOUND: 'Not found' };
+var OUTBOX_HEADERS = ['batch_id', 'created_at', 'status', 'kind', 'property_id', 'lang', 'to', 'cc', 'bcc', 'subject',
+                      'body_html', 'file_id', 'file_name', 'file_url', 'price_published', 'request_row', 'sent_at', 'error'];
+var RUN_LOG_HEADERS = ['run_id', 'started', 'finished', 'form_jobs', 'sweep_jobs', 'reports', 'errors', 'price_not_published',
+                       'batches', 'bq_bytes', 'bq_cost_usd'];
+var PROP = { RUN: 'RUN_STATE' };
+var LOG_LINES_ = [];
+
+function log_(msg) { LOG_LINES_.push(msg); if (typeof Logger !== 'undefined') Logger.log(msg); }
+
+// ---------------------------------------------------------------------------
+// Entry points
+// ---------------------------------------------------------------------------
+
+function dailyRun() {
+  withLock_(function () {
+    if (getRunState_()) { log_('⚠️ A run is already in progress: continuing it'); return processBatch_(); }
+    prepareRun_();
+    processBatch_();
+  });
+}
+
+function continueRun() {
+  deleteTriggers_('continueRun');
+  withLock_(function () { if (getRunState_()) processBatch_(); });
+}
+
+/** Installs the daily trigger (run once by hand from the editor or the menu). */
+function installTriggers() {
+  var c = getConfig_();
+  deleteTriggers_('dailyRun');
+  ScriptApp.newTrigger('dailyRun').timeBased().everyDays(1).atHour(c.RUN_HOUR).inTimezone(c.TIMEZONE).create();
+  log_('⏰ dailyRun scheduled every day at ' + c.RUN_HOUR + ':00 (' + c.TIMEZONE + ')');
+}
+
+/** Manual report for one property, outside the daily run: returns the Drive file URL. */
+function buildReportFor(propertyId, lang) {
+  var idx = indexData_(loadDayData_(dayFolder_()));
+  var m = buildReportModel_(propertyId, idx, { lang: lang ? parseLang_(lang) : undefined, kind: 'manual' });
+  if (!m) throw new Error('Property not found: ' + propertyId);
+  var f = dayFolder_().createFile(reportFileName_(m), renderReport_(m), MimeType.HTML);
+  return f.getUrl();
+}
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Property reports')
+    .addItem('Run now', 'dailyRun').addItem('Install daily trigger', 'installTriggers').addToUi();
+}
+
+// ---------------------------------------------------------------------------
+// 1. Prepare
+// ---------------------------------------------------------------------------
+
+function prepareRun_() {
+  var c = getConfig_(), started = nowMs_();
+  var runId = isoDate_(todayMs_()) + '_' + (c.FIXED_NOW ? pad2_(c.RUN_HOUR) + '00' : Utilities.formatDate(new Date(), c.TIMEZONE, 'HHmm'));
+  log_('▶️ Run ' + runId + (c.TEST_MODE ? ' (TEST MODE)' : ''));
+  var folder = dayFolder_();
+  var data = loadDayData_(folder), idx = indexData_(data);
+  var jobs = [], seen = {};
+
+  if (c.RUN_FORM_REQUESTS) {
+    var sh = sheet_(c.REQUESTS_SHEET_ID, c.REQUESTS_TAB), values = sh.getDataRange().getValues(), H = headerIndex_(values[0]);
+    for (var r = 1; r < values.length; r++) {
+      if (String(values[r][H.status]).trim() !== REQ_STATUS.PENDING) continue;
+      var pid = String(values[r][H.property_id]).trim().toUpperCase();
+      if (!idx.properties[pid]) { sh.getRange(r + 1, H.status + 1).setValue(REQ_STATUS.NOT_FOUND); log_('   ❓ Row ' + (r + 1) + ': ' + pid + ' not in the portfolio'); continue; }
+      jobs.push({ kind: 'form', propertyId: pid, lang: parseLang_(values[r][H.language]), requester: String(values[r][H.agent_email]).trim(), row: r + 1 });
+      sh.getRange(r + 1, H.status + 1).setValue(REQ_STATUS.QUEUED);
+      seen[pid] = true;
+    }
+  }
+  var formJobs = jobs.length;
+
+  if (c.RUN_SWEEP) {
+    var sweep = [];
+    data.properties.forEach(function (p) {
+      var pid = String(p.property_id);
+      if (seen[pid] || !p.portal_ad_id) return;          // only published listings, and not twice the same day
+      var days = daysWithoutLead_(p, idx.leads[pid]);
+      if (sweepDue_(days)) sweep.push({ kind: 'sweep', propertyId: pid, lang: parseLang_(p.lang), days: days });
+    });
+    if (c.TEST_MAX_PROPERTIES > 0) sweep = sweep.slice(0, c.TEST_MAX_PROPERTIES);
+    jobs = jobs.concat(sweep);
+  }
+  log_('   📋 ' + formJobs + ' form requests + ' + (jobs.length - formJobs) + ' sweep reports');
+  writeJson_(folder, '_jobs_' + runId + '.json', jobs);
+  setRunState_({ runId: runId, folderId: folder.getId(), cursor: 0, started: started, batches: 0,
+                 formJobs: formJobs, sweepJobs: jobs.length - formJobs, reports: 0, errors: 0, notPublished: 0, bytes: data.bytes || 0 });
+}
+
+/** The day's data: from the Drive cache when an earlier batch already loaded it. */
+function loadDayData_(folder) {
+  var cached = readJson_(folder, '_data.json');
+  if (cached) return cached;
+  var data = loadDailyData_();
+  writeJson_(folder, '_data.json', data);
+  log_('   💾 Data loaded and cached (' + Math.round((data.bytes || 0) / 1048576) + ' MB processed)');
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// 2. Batches
+// ---------------------------------------------------------------------------
+
+function processBatch_() {
+  var c = getConfig_(), st = getRunState_(), t0 = Date.now();
+  var folder = DriveApp.getFolderById(st.folderId);
+  var jobs = readJson_(folder, '_jobs_' + st.runId + '.json') || [];
+  var idx = indexData_(loadDayData_(folder));
+  var outbox = sheet_(c.QUEUE_SHEET_ID, c.QUEUE_TAB, OUTBOX_HEADERS), rows = [];
+  st.batches++;
+  for (var done = 0; st.cursor < jobs.length; st.cursor++, done++) {
+    if (done > 0 && Date.now() - t0 > c.BATCH_SECONDS * 1000) break;
+    var job = jobs[st.cursor];
+    try {
+      var m = buildReportModel_(job.propertyId, idx, { lang: job.lang, kind: job.kind });
+      var file = folder.createFile(reportFileName_(m), renderReport_(m), MimeType.HTML);
+      var mail = buildEmail_(m, job);
+      rows.push([st.runId, isoDate_(todayMs_()), 'PENDING', job.kind, m.id, m.lang, mail.to, mail.cc, mail.bcc, mail.subject,
+                 mail.html, file.getId(), file.getName(), file.getUrl(), m.price.published ? 'yes' : 'no', job.row || '', '', '']);
+      st.reports++;
+      if (!m.price.published) st.notPublished++;
+      log_('   ✅ ' + job.kind + ' ' + m.id + ' (' + m.lang + ')' + (m.price.published ? '' : ' · price not published'));
+    } catch (e) {
+      st.errors++;
+      rows.push([st.runId, isoDate_(todayMs_()), 'ERROR', job.kind, job.propertyId, job.lang, '', '', '', '', '', '', '', '', '', job.row || '', '', String(e && e.message || e)]);
+      log_('   ❌ ' + job.propertyId + ': ' + (e && e.message || e));
+    }
+  }
+  if (rows.length) outbox.getRange(outbox.getLastRow() + 1, 1, rows.length, OUTBOX_HEADERS.length).setValues(rows);
+  if (st.cursor < jobs.length) {
+    setRunState_(st);
+    ScriptApp.newTrigger('continueRun').timeBased().after(60 * 1000).create();
+    log_('   ⏸️ Time budget reached at ' + st.cursor + '/' + jobs.length + ': continuing in 1 minute');
+    return st;
+  }
+  return finaliseRun_(st);
+}
+
+// ---------------------------------------------------------------------------
+// 3. Finalise
+// ---------------------------------------------------------------------------
+
+function finaliseRun_(st) {
+  var c = getConfig_();
+  if (st.reports) notifyN8n_(st);
+  var cost = round_(st.bytes / Math.pow(1024, 4) * c.USD_PER_TB, 4);
+  sheet_(c.QUEUE_SHEET_ID, c.RUN_LOG_TAB, RUN_LOG_HEADERS).appendRow([st.runId, new Date(st.started).toISOString(), new Date(nowMs_()).toISOString(),
+    st.formJobs, st.sweepJobs, st.reports, st.errors, st.notPublished, st.batches, st.bytes, cost]);
+  purgeOldFolders_();
+  setRunState_(null);
+  log_('🏁 ' + st.reports + ' reports queued, ' + st.errors + ' errors, ' + st.batches + ' batch(es), BigQuery ≈ ' + cost + ' USD');
+  return st;
+}
+
+/** Tells n8n there is a batch to send. If it fails, n8n's own hourly schedule picks the batch up anyway. */
+function notifyN8n_(st) {
+  var c = getConfig_();
+  if (!c.N8N_WEBHOOK_URL) { log_('   ℹ️ No webhook configured: the n8n schedule will send the batch'); return; }
+  try {
+    var res = UrlFetchApp.fetch(c.N8N_WEBHOOK_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { 'X-Webhook-Token': c.N8N_WEBHOOK_TOKEN }, payload: JSON.stringify({ batch_id: st.runId, reports: st.reports }) });
+    log_('   📨 n8n webhook: HTTP ' + res.getResponseCode());
+  } catch (e) { log_('   ⚠️ n8n webhook failed (' + e.message + '): the schedule will retry'); }
+}
+
+/** Day folders are named YYYY-MM-DD; the ones older than RETENTION_DAYS go to the bin. */
+function purgeOldFolders_() {
+  var c = getConfig_(), limit = todayMs_() - c.RETENTION_DAYS * DAY_MS, it = DriveApp.getFolderById(c.REPORTS_FOLDER_ID).getFolders(), n = 0;
+  while (it.hasNext()) {
+    var f = it.next(), d = parseDate_(f.getName());
+    if (/^\d{4}-\d{2}-\d{2}$/.test(f.getName()) && d < limit) { f.setTrashed(true); n++; }
+  }
+  if (n) log_('   🧹 ' + n + ' folder(s) older than ' + c.RETENTION_DAYS + ' days deleted');
+}
+
+// ---------------------------------------------------------------------------
+// Helpers: lock, state, Drive, Sheets
+// ---------------------------------------------------------------------------
+
+function withLock_(fn) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30 * 1000)) { log_('⛔ Another execution holds the lock'); return null; }
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+function getRunState_() { var v = PropertiesService.getScriptProperties().getProperty(PROP.RUN); return v ? JSON.parse(v) : null; }
+function setRunState_(st) {
+  var p = PropertiesService.getScriptProperties();
+  if (st) p.setProperty(PROP.RUN, JSON.stringify(st)); else p.deleteProperty(PROP.RUN);
+}
+
+function deleteTriggers_(handler) {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === handler) ScriptApp.deleteTrigger(t); });
+}
+
+function dayFolder_() {
+  var root = DriveApp.getFolderById(getConfig_().REPORTS_FOLDER_ID), name = isoDate_(todayMs_());
+  var it = root.getFoldersByName(name);
+  return it.hasNext() ? it.next() : root.createFolder(name);
+}
+
+function readJson_(folder, name) {
+  var it = folder.getFilesByName(name);
+  return it.hasNext() ? JSON.parse(it.next().getBlob().getDataAsString()) : null;
+}
+
+function writeJson_(folder, name, obj) {
+  var it = folder.getFilesByName(name), s = JSON.stringify(obj);
+  if (it.hasNext()) it.next().setContent(s); else folder.createFile(name, s, MimeType.PLAIN_TEXT);
+}
+
+/** Opens a tab; creates it with headers when it does not exist (outbox and run log). */
+function sheet_(spreadsheetId, tab, headers) {
+  var ss = SpreadsheetApp.openById(spreadsheetId), sh = ss.getSheetByName(tab);
+  if (!sh) {
+    if (!headers) throw new Error('Missing tab: ' + tab);
+    sh = ss.insertSheet(tab); sh.appendRow(headers); sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** Form header -> column index. Accepts the usual variants of each column name. */
+function headerIndex_(row) {
+  var norm = row.map(function (h) { return String(h).toLowerCase().replace(/[^a-z]/g, ''); }), H = {};
+  var want = { status: ['status'], property_id: ['propertyid', 'property', 'reference'], language: ['language', 'reportlanguage'],
+               agent_email: ['agentemail', 'emailaddress', 'email'] };
+  Object.keys(want).forEach(function (k) {
+    H[k] = -1;
+    for (var i = 0; i < want[k].length && H[k] < 0; i++) H[k] = norm.indexOf(want[k][i]);
+    if (H[k] < 0) throw new Error('Request form: column not found: ' + k);
+  });
+  return H;
+}
