@@ -1,8 +1,9 @@
-# Brisa Property Reports
+# Auto Property Reports
 
 > Automated market reports for a real-estate agency, built on Google Apps Script, BigQuery and n8n. Every morning the system picks the properties that need a report (agent requests plus listings with no enquiries on day 20, 31, 61...), compares each one with similar homes nearby, writes an interactive owner-friendly HTML report (English/Spanish) and e-mails it to the agent. Portfolio reimplementation with fictitious data ("Brisa Homes"); the original runs in production at a real-estate brokerage since February 2026.
 
 ## Start here
+- [Live demo](https://lsaju.github.io/Auto-Property-Reports/demo/): the same demo, hosted on GitHub Pages.
 - [Demo entry page](demo/index.html): what it is, sample reports, e-mails and the daily run. Open locally, no server needed.
 - [Sample owner report](demo/reports/BH-1043_2026-12-07_es.html): flat priced well above market; has an EN/ES switch, price simulator and recalculating comparables.
 - [README](README.md): overview, impact, how it works. Spanish: [README.es.md](README.es.md)

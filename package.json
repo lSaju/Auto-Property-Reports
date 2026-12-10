@@ -1,5 +1,5 @@
 {
-  "name": "brisa-property-reports",
+  "name": "auto-property-reports",
   "version": "1.0.0",
   "description": "Automated property reports for a real-estate agency: comparables engine, interactive HTML reports and e-mails, built on Google Apps Script, BigQuery and n8n. Demo with fictitious data.",
   "private": true,
@@ -10,6 +10,7 @@
     "test": "node tests/run.mjs",
     "data": "node tools/generate-sample-data.mjs",
     "demo": "node tools/build-demo.mjs",
+    "impact": "node tools/impact-chart.mjs",
     "screenshots": "node tools/build-demo.mjs && node tools/screenshots.mjs",
     "build": "node tools/generate-sample-data.mjs && node tools/build-demo.mjs && node tests/run.mjs"
   }

@@ -1,6 +1,6 @@
 **English** · [Español](README.es.md)
 
-# Brisa Property Reports · automated market reports for every listing
+# Auto Property Reports · automated market reports for every listing
 
 Every morning this system decides which properties need a market report, studies each one against the comparable homes around it,
 builds an **interactive HTML report** (English or Spanish, printable to PDF) and e-mails it to the listing agent and their team lead.
@@ -11,7 +11,7 @@ It runs on **Google Apps Script**, **BigQuery** and **n8n**: no servers to maint
 > **Note:** based on a system I designed and built for a real-estate brokerage in Spain, in production since February 2026.
 > This repository is a reimplementation with fictitious data: "Brisa Homes", its towns, agents, listings and figures are all made up.
 
-**Demo:** open [`demo/index.html`](demo/index.html) in your browser (no server needed). The entry page says what to look at, in order:
+**Live demo:** [lsaju.github.io/Auto-Property-Reports/demo](https://lsaju.github.io/Auto-Property-Reports/demo/) · or open [`demo/index.html`](demo/index.html) locally (no server needed). The entry page says what to look at, in order:
 **1.** a sample report as the owner sees it, **2.** the e-mail the agent receives, **3.** the daily run behind them (form, outbox, run log). AI assistants: see [`llms.txt`](llms.txt).
 
 ![Owner report: summary with three key points and a recommendation](assets/screenshots/02-report-overview.png)
@@ -31,6 +31,8 @@ The system went live in **February 2026**. What changed for the business:
 | Criteria | Each person's own comparables and judgement | One engine and one set of rules for the whole company |
 | Format | Static documents | Interactive report: the agent can adjust comparables and simulate prices in front of the owner |
 | Language | One | English or Spanish, per agent, switchable in the report |
+
+![Weekly price reductions agreed with owners, 2026 against 2025, indexed](assets/impact-price-reductions.svg)
 
 **Price corrections.** In 2026 the number of price reductions agreed with owners grew by **+33.5 %** compared with the same period of 2025.
 Overpriced homes are the main reason listings stall, and the report gives the agent objective market evidence to have that conversation with the owner.

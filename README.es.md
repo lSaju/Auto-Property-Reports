@@ -1,6 +1,6 @@
 [English](README.md) · **Español**
 
-# Brisa Property Reports · informes de mercado automáticos para cada inmueble
+# Auto Property Reports · informes de mercado automáticos para cada inmueble
 
 Cada mañana este sistema decide qué inmuebles necesitan un informe de mercado, estudia cada uno frente a las viviendas comparables de su zona,
 genera un **informe HTML interactivo** (en español o inglés, imprimible a PDF) y lo envía por correo al agente y a su responsable de equipo.
@@ -11,7 +11,7 @@ Funciona con **Google Apps Script**, **BigQuery** y **n8n**: sin servidores que 
 > **Nota:** basado en un sistema que diseñé y construí para una inmobiliaria en España, en producción desde febrero de 2026.
 > Este repositorio es una reimplementación con datos ficticios: «Brisa Homes», sus municipios, agentes, inmuebles y cifras son inventados.
 
-**Demo:** abre [`demo/index.html`](demo/index.html) en el navegador (no necesita servidor). La página de inicio indica qué mirar y en qué orden:
+**Demo en línea:** [lsaju.github.io/Auto-Property-Reports/demo](https://lsaju.github.io/Auto-Property-Reports/demo/) · o abre [`demo/index.html`](demo/index.html) en local (no necesita servidor). La página de inicio indica qué mirar y en qué orden:
 **1.** un informe tal como lo ve el propietario, **2.** el correo que recibe el agente, **3.** la ejecución diaria que hay detrás (formulario, salida, registro). Para asistentes de IA: [`llms.txt`](llms.txt).
 
 ![Informe para el propietario: resumen con tres puntos clave y una recomendación](assets/screenshots/02-report-overview.png)
@@ -31,6 +31,10 @@ El sistema se puso en marcha en **febrero de 2026**. Qué cambió para el negoci
 | Criterio | Los comparables y el criterio de cada persona | Un motor y unas reglas para toda la empresa |
 | Formato | Documentos estáticos | Informe interactivo: el agente ajusta comparables y simula precios delante del propietario |
 | Idioma | Uno | Español o inglés, según el agente, y cambiable en el propio informe |
+
+![Bajadas de precio acordadas con propietarios por semana, 2026 frente a 2025, en índice](assets/impact-price-reductions.svg)
+
+*Gráfico en índice (100 = semana media de 2025), digitalizado del panel interno; no se publican volúmenes absolutos.*
 
 **Ajustes de precio.** En 2026 el número de bajadas de precio acordadas con propietarios creció un **+33,5 %** respecto al mismo periodo de 2025.
 El sobreprecio es la principal causa de que un inmueble se estanque, y el informe da al agente evidencia objetiva de mercado para tener esa conversación con el propietario.
