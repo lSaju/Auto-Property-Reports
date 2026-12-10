@@ -18,7 +18,9 @@ if (typeof WebSocket !== 'function') throw new Error('Node 22 or later is requir
 
 // file, page, viewport, element to scroll to, script to run first, full page
 const SHOTS = [
-  { f: '01-control-panel', p: 'demo/index.html', full: true },
+  { f: '01-demo-start', p: 'demo/index.html' },
+  { f: '11-demo-reports', p: 'demo/index.html', at: '#reports' },
+  { f: '12-demo-daily-run', p: 'demo/index.html', at: '#run' },
   { f: '02-report-overview', p: 'demo/reports/BH-1043_2026-12-07_es.html', lang: 'en' },
   { f: '03-price-and-simulator', p: 'demo/reports/BH-1043_2026-12-07_es.html', lang: 'en', at: '#s4' },
   { f: '04-comparables', p: 'demo/reports/BH-1043_2026-12-07_es.html', lang: 'en', at: '#s5', js: 'document.querySelectorAll("input[data-i]")[2].click()' },
@@ -27,7 +29,7 @@ const SHOTS = [
   { f: '07-spanish', p: 'demo/reports/BH-1120_2026-12-07_es.html', lang: 'es' },
   { f: '08-price-not-published', p: 'demo/reports/BH-1135_2026-12-07_es.html', lang: 'en', at: '#s4' },
   { f: '09-mobile', p: 'demo/reports/BH-1166_2026-12-07_en.html', w: 390, h: 844, mobile: true },
-  { f: '10-email-sweep', p: 'demo/index.html', at: '#outbox', js: 'show(4)' },
+  { f: '10-email-sweep', p: 'demo/index.html', at: '#emails', js: 'show(4)' },
 ];
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));

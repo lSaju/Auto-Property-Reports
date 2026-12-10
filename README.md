@@ -11,10 +11,10 @@ It runs on **Google Apps Script**, **BigQuery** and **n8n**: no servers to maint
 > **Note:** based on a system I designed and built for a real-estate brokerage in Spain, in production since February 2026.
 > This repository is a reimplementation with fictitious data: "Brisa Homes", its towns, agents, listings and figures are all made up.
 
-**Demo:** open [`demo/index.html`](demo/index.html) in your browser (no server needed). It is the output of a real run of the code in this repository:
-the request form before and after, the outbox with every e-mail, the run log, and the seven reports it generated in [`demo/reports/`](demo/reports/).
+**Demo:** open [`demo/index.html`](demo/index.html) in your browser (no server needed). The entry page says what to look at, in order:
+**1.** a sample report as the owner sees it, **2.** the e-mail the agent receives, **3.** the daily run behind them (form, outbox, run log). AI assistants: see [`llms.txt`](llms.txt).
 
-![Report: price per m² compared with the market, nine-tier scale and price simulator](assets/screenshots/03-price-and-simulator.png)
+![Owner report: summary with three key points and a recommendation](assets/screenshots/02-report-overview.png)
 
 More screenshots in [What it looks like](#what-it-looks-like).
 
@@ -102,7 +102,8 @@ The agent can switch language, edit any paragraph before sharing (edit mode, sav
 
 | | |
 |---|---|
-| ![Control panel of the demo](assets/screenshots/01-control-panel.png) **Demo control panel**: form, outbox, run log | ![Report header and KPIs](assets/screenshots/02-report-overview.png) **Report**: KPIs, visibility, enquiries |
+| ![Demo entry page](assets/screenshots/01-demo-start.png) **Demo entry page**: what it is and where to start | ![Price versus market](assets/screenshots/03-price-and-simulator.png) **Price versus market**, with simulator |
+| ![Report gallery](assets/screenshots/11-demo-reports.png) **All reports** of the run, each in a different situation | ![Daily run](assets/screenshots/12-demo-daily-run.png) **Daily run**: form, outbox, run log |
 | ![Comparables table](assets/screenshots/04-comparables.png) **Comparables**: untick a home, the reference recalculates | ![Enquiries donut](assets/screenshots/05-enquiries-and-activity.png) **Enquiries** by source |
 | ![Weekly portal activity](assets/screenshots/06-portal-activity.png) **Portal activity** and agent activity | ![Report in Spanish](assets/screenshots/07-spanish.png) **Spanish** version |
 | ![Price not published](assets/screenshots/08-price-not-published.png) **Low confidence**: price withheld, with the reason | ![E-mail of the sweep](assets/screenshots/10-email-sweep.png) **E-mail** sent on day 31 without enquiries |

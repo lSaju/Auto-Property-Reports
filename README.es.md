@@ -11,10 +11,10 @@ Funciona con **Google Apps Script**, **BigQuery** y **n8n**: sin servidores que 
 > **Nota:** basado en un sistema que diseñé y construí para una inmobiliaria en España, en producción desde febrero de 2026.
 > Este repositorio es una reimplementación con datos ficticios: «Brisa Homes», sus municipios, agentes, inmuebles y cifras son inventados.
 
-**Demo:** abre [`demo/index.html`](demo/index.html) en el navegador (no necesita servidor). Es el resultado de una ejecución real del código de este repositorio:
-el formulario antes y después, la bandeja de salida con cada correo, el registro de ejecución y los siete informes generados en [`demo/reports/`](demo/reports/).
+**Demo:** abre [`demo/index.html`](demo/index.html) en el navegador (no necesita servidor). La página de inicio indica qué mirar y en qué orden:
+**1.** un informe tal como lo ve el propietario, **2.** el correo que recibe el agente, **3.** la ejecución diaria que hay detrás (formulario, salida, registro). Para asistentes de IA: [`llms.txt`](llms.txt).
 
-![Informe: precio por m² frente al mercado, escala de nueve tramos y simulador de precio](assets/screenshots/03-price-and-simulator.png)
+![Informe para el propietario: resumen con tres puntos clave y una recomendación](assets/screenshots/02-report-overview.png)
 
 Más capturas en [Cómo se ve](#cómo-se-ve).
 
@@ -102,7 +102,8 @@ El agente puede cambiar de idioma, editar cualquier párrafo antes de compartirl
 
 | | |
 |---|---|
-| ![Panel de la demo](assets/screenshots/01-control-panel.png) **Panel de la demo**: formulario, salida, registro | ![Cabecera e indicadores del informe](assets/screenshots/02-report-overview.png) **Informe**: indicadores, visibilidad, contactos |
+| ![Página de inicio de la demo](assets/screenshots/01-demo-start.png) **Inicio de la demo**: qué es y por dónde empezar | ![Precio frente al mercado](assets/screenshots/03-price-and-simulator.png) **Precio frente al mercado**, con simulador |
+| ![Galería de informes](assets/screenshots/11-demo-reports.png) **Todos los informes** de la ejecución, cada uno en una situación distinta | ![Ejecución diaria](assets/screenshots/12-demo-daily-run.png) **Ejecución diaria**: formulario, salida, registro |
 | ![Tabla de comparables](assets/screenshots/04-comparables.png) **Comparables**: desmarca una vivienda y la referencia se recalcula | ![Donut de contactos](assets/screenshots/05-enquiries-and-activity.png) **Contactos** por origen |
 | ![Actividad semanal en portal](assets/screenshots/06-portal-activity.png) **Actividad en portal** y del agente | ![Informe en español](assets/screenshots/07-spanish.png) Versión en **español** |
 | ![Precio no publicado](assets/screenshots/08-price-not-published.png) **Confianza baja**: precio retenido, con el motivo | ![Correo del barrido](assets/screenshots/10-email-sweep.png) **Correo** enviado el día 31 sin contactos |

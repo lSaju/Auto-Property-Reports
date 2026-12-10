@@ -140,9 +140,22 @@ function sectionTexts_(m, lang) {
   }
   out.portal = !P.published || !m.portal.weeks.length ? tr_(S.portal.unpublished, lang)
     : fill_(tr_(S.portal.trend, lang), { views: n(m.portal.views4), contacts: m.portal.contacts4,
-        trend: m.portal.trend === null ? '—' : (m.portal.trend > 0 ? '+' : '−') + Math.abs(m.portal.trend) });
+        trend: m.portal.trend === null || Math.abs(m.portal.trend) < 3 ? tr_(S.portal.same, lang)
+          : fill_(tr_(m.portal.trend > 0 ? S.portal.more : S.portal.fewer, lang), { p: Math.abs(m.portal.trend) }) });
+  out.recommendation = recommendation_(m, lang);
   out.agent = fill_(tr_(S.agent, lang), { agent: P.agent, viewings: m.agent.viewings, exposes: m.agent.exposes, leads: m.agent.leads });
   return out;
+}
+
+/** Criteria of the summary's recommendation, in order. */
+function recommendation_(m, lang) {
+  var R = RECOMMENDATIONS, Pr = m.price, n = function (x) { return fmtInt_(x, lang); };
+  if (!Pr.published) return tr_(R.noPrice, lang);
+  if (Pr.tier >= 7) return fill_(tr_(R.reviewPrice, lang), { target: n(Pr.target) + ' €' });
+  if (Pr.tier >= 6) return fill_(tr_(R.watchPrice, lang), { target: n(Pr.target) + ' €' });
+  if (m.visibility.published && m.visibility.agencies > 1 && m.visibility.rank > 1) return tr_(R.visibility, lang);
+  if (m.leads.daysSinceLast >= getConfig_().SWEEP_FIRST_DAY) return fill_(tr_(R.presentation, lang), { days: m.leads.daysSinceLast });
+  return tr_(R.keep, lang);
 }
 
 function capital_(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
