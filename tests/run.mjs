@@ -5,9 +5,12 @@
 //   3. E-mails: recipients, CC exclusions, BCC, test mode, variants
 //   4. Pipeline end to end: form statuses, outbox, batching under the time budget, webhook, run log, retention
 //   5. HTML report: self-contained (no external scripts), embedded data, client-side recalculation
+//   6-8. Owner evidence, pipeline and page safety
+//   9. Beta-test fixes: scale, scenarios, recommendations, data coherence, minimised page data, edit mode, typography
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { loadGas, runDaily, tabObjects } from '../tools/load-gas.mjs';
 
 let ok = 0, fail = 0;
@@ -143,7 +146,7 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''}
   test('sweep: to = listing agent, subject says how many days', () => {
     const e = G.buildEmail_(m, { kind: 'sweep', days: 9 });
     assert.equal(e.to, 'noa.ferrer@brisahomes.example');
-    assert.match(e.subject, /^Market report BH-1078 · [0-9]+ days without enquiries$/);
+    assert.match(e.subject, /^Market report BH-1078 · .+, Altamar · [0-9]+ days without enquiries$/);
   });
   test('CC exclusions and BCC per recipient', () => {
     G.setConfig_({ CC_EXCLUDED: ['MARTA.VIDAL@brisahomes.example'], BCC_BY_RECIPIENT: { 'noa.ferrer@brisahomes.example': 'coach@brisahomes.example' } });
@@ -196,7 +199,8 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''}
   test('pipeline: run log row and state cleared', () => {
     const log = tabObjects(G, 'sheet-outbox', 'Run log');
     assert.equal(log.length, 1); assert.equal(log[0].reports, 16); assert.equal(log[0].errors, 0);
-    assert.equal(log[0].started, '2026-12-07T09:00:00.000Z', 'run log uses the run hour, not midnight');
+    assert.equal(log[0].started, '2026-12-07 09:00:00', 'run log uses the run hour in office time, not midnight or UTC');
+    assert.match(log[0].finished, /^2026-12-07 09:0\d:\d\d$/, 'finished = start + the real duration');
     assert.equal(G.getRunState_(), null);
   });
   test('pipeline: running again the same day queues nothing new (requests already in queue, sweep once a day by design)', () => {
@@ -358,22 +362,25 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''}
     for (const m of models.filter(x => x.absorption)) {
       shown++;
       const A = m.absorption;
-      assert.ok(A.inLine.sold >= 4 && A.above.sold >= 4, m.id);
+      assert.ok(A.inLine.sold >= 8 && A.above.sold >= 8, m.id);
       assert.ok(A.above.medianDays >= A.inLine.medianDays * 1.15, m.id);
       if (!A.stillGap) assert.doesNotMatch(m.texts.en.absorption, /still for sale/, m.id);
     }
-    assert.ok(shown >= 30, 'evidence shown in ' + shown + ' reports');
+    assert.ok(shown >= 15, 'evidence shown in ' + shown + ' reports');
   });
   test('next steps: owner decision first when overpriced, always ends with a dated review; at most 3 strengths', () => {
     for (const m of models) {
       assert.equal(m.plan[m.plan.length - 1].k, 'review');
-      if (m.price.published && m.price.tier >= 6) assert.equal(m.plan[0].k, 'priceReview');
+      const silent = m.leads.daysSinceLast >= 20;
+      if (m.price.published && m.price.tier >= 6) assert.equal(m.plan[0].k, silent ? 'priceAdjust' : m.price.tier >= 7 ? 'priceReview' : 'priceWatch', m.id);
+      if (!m.visibility.published) assert.ok(!m.plan.some(x => /^presentation/.test(x.k)), m.id + ': no presentation step for a listing not yet published');
       assert.ok(m.strengths.length <= 3);
     }
   });
-  test('lead sources: shares add up to 100 %', () => {
-    for (const m of models.filter(x => x.leads.total)) assert.equal(m.leads.bySource.reduce((s, x) => s + x.pct, 0), 100, m.id);
-    assert.deepEqual(G.roundedShares_([1, 1, 1]), [34, 33, 33]);
+  test('lead sources: plain rounding, equal counts show equal shares', () => {
+    for (const m of models.filter(x => x.leads.total)) for (const x of m.leads.bySource) near(x.pct, 100 * x.n / m.leads.total, 0.5, m.id);
+    assert.deepEqual(G.roundedShares_([1, 1, 1]), [33, 33, 33]);
+    assert.deepEqual(G.roundedShares_([2, 1]), [67, 33]);
   });
   test('wording: singular enquiry, "today" and "yesterday"', () => {
     assert.equal(G.leadsText_(1, 'en'), '1 enquiry'); assert.equal(G.leadsText_(3, 'es'), '3 contactos');
@@ -471,7 +478,201 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''}
     const js = G.__SHIM.html.ReportClient;
     assert.match(js, /store\('edit:' \+ lang \+ ':' \+ p\.getAttribute\('data-k'\), p\.textContent\)/);
     assert.doesNotMatch(js, /store\([^)]*innerHTML/);
-    assert.match(js, /LS = 'brisa-report:' \+ M\.id \+ ':' \+ M\.generatedOn/);
+    assert.match(js, /LS = 'brisa-report:' \+ M\.id \+ ':' \+ M\.generatedOn \+ ':' \+ hash\(JSON\.stringify\(M\.texts\)\)/, 'saved edits are tied to this exact report');
+    assert.match(js, /hasOwnProperty\.call\(UI, lang\) \|\| D\.langs\.indexOf\(lang\) < 0/, 'a stored language is validated (no prototype keys)');
+  });
+}
+
+/* ====================================================================== 9. BETA-TEST FIXES */
+/** Runs the report's own script against a minimal fake DOM and returns the HTML it renders. */
+function renderClient(html, { hash = '', width = 1000, storage = {} } = {}) {
+  const json = html.match(/<script type="application\/json" id="report-data">([\s\S]*?)<\/script>/)[1];
+  const js = html.match(/<script>([\s\S]*?)<\/script><\/body>/)[1];
+  const els = {};
+  const el = () => ({ style: {}, innerHTML: '', textContent: '', firstChild: null, setAttribute() {}, getAttribute() { return null; }, focus() {} });
+  const doc = {
+    getElementById: k => k === 'report-data' ? { textContent: json } : (els[k] = els[k] || el()),
+    createElement: () => el(), querySelectorAll: () => [], querySelector: () => null, addEventListener() {}, activeElement: null,
+    body: { appendChild() {}, classList: { contains: () => false, add() {}, remove() {} } }, documentElement: {}, title: ''
+  };
+  const ls = { ...storage, getItem(k) { return k in this ? this[k] : null; }, setItem(k, v) { this[k] = String(v); }, removeItem(k) { delete this[k]; } };
+  const win = { innerWidth: width, innerHeight: 800, addEventListener() {}, print() {} };
+  vm.runInNewContext(js, { document: doc, window: win, localStorage: ls, location: { hash, search: '' }, setTimeout, clearTimeout, JSON, Math, String, Object, Array });
+  return els.app.innerHTML;
+}
+{
+  const G = fresh();
+  const idx = G.indexData_(G.loadDailyData_());
+  const ids = G.SAMPLE_DATA.properties.map(p => p.property_id);
+  const models = ids.map(id => G.buildReportModel_(id, idx, {}));
+  const pub = models.filter(m => m.price.published);
+  const T = G.SAMPLE_DATA;
+
+  test('price scale: the marker always sits inside the segment of the home\'s own tier', () => {
+    for (const m of pub) {
+      const page = renderClient(G.renderReport_(m));
+      const left = +page.match(/class="mk" style="left:([\d.]+)%"/)[1];
+      assert.ok(left >= (m.price.tier - 1) / 9 * 100 && left <= m.price.tier / 9 * 100, m.id + ' tier ' + m.price.tier + ' at ' + left + ' %');
+      assert.match(page, /class="mid" style="left:38\.9%"/, '"In line" under the fourth segment');
+    }
+  });
+  test('scenarios: market price always shown, competitive price 3-7 % below it, "top of the range" only above it', () => {
+    for (const m of pub.slice(0, 60)) {
+      const es = G.buildReportModel_(m.id, idx, { lang: 'es' }), page = renderClient(G.renderReport_(es));
+      const scen = page.slice(page.indexOf('class="tbl-wrap scen"'), page.indexOf('</table>', page.indexOf('class="tbl-wrap scen"')));
+      const rows = [...scen.matchAll(/<th scope="row" class="l">([^<]+)<\/th><td><b>([\d.]+) €/g)].map(x => ({ name: x[1], price: +x[2].replace(/\./g, '') }));
+      const market = rows.find(r => /^Precio de mercado/.test(r.name)), quick = rows.find(r => /^Precio competitivo|^Venta rápida/.test(r.name)) || rows[rows.length - 1];
+      assert.ok(market, m.id + ': market row');
+      assert.ok(rows.some(r => /Precio actual|precio actual/.test(r.name)), m.id + ': current row');
+      const mk = es.price.referenceExact * es.property.area;
+      if (quick !== market) assert.ok(quick.price <= mk * 0.97 + 1 && quick.price >= mk * 0.93 - 5000, m.id + ' competitive ' + (quick.price / mk - 1));
+      const high = rows.find(r => /^Parte alta/.test(r.name));
+      if (high) assert.ok(high.price > market.price, m.id + ': top of the range above the market price');
+    }
+  });
+  test('recommendations follow the situation (publish, below market, silent, overpriced)', () => {
+    for (const m of models) {
+      const r = m.texts.en.recommendation, silent = m.leads.daysSinceLast >= 20;
+      if (!m.visibility.published) { assert.match(r, /Publish the listing/, m.id); continue; }
+      if (!m.price.published) { assert.match(r, /personalised valuation/, m.id); continue; }
+      if (m.price.tier >= 7) assert.match(r, silent ? /no enquiries for \d+ days/ : /Review the asking price/, m.id);
+      if (m.price.tier <= 2) assert.match(r, /below similar homes/, m.id);
+      if (silent || m.price.tier >= 6 || m.price.tier <= 2) assert.doesNotMatch(r, /well positioned/, m.id + ': never "keep" when it should act');
+      if (m.price.tier <= 2 || m.price.tier >= 6) assert.doesNotMatch(r, /close to the market|price is in line with the market/, m.id);
+      assert.doesNotMatch(JSON.stringify(m.texts), /if enquiries slow down|si los contactos se frenan/, m.id);
+    }
+  });
+  test('data coherence: e-mail contacts = Portal A enquiries of the week, viewings ≤ enquiries, realistic bedrooms', () => {
+    const DAY = 86400000;
+    for (const p of T.properties) {
+      const L = T.leads.filter(l => l.property_id === p.property_id);
+      assert.ok(p.viewings <= L.length, p.property_id + ' viewings');
+      assert.ok(p.rooms <= { flat: 4, house: 6, country: 7 }[p.type] && p.baths <= Math.max(p.rooms, 1), p.property_id + ' rooms');
+      if (!p.portal_ad_id) {
+        assert.ok(L.every(l => l.source === 'WEBSITE' || l.source === 'OTHER'), p.property_id + ': no portal enquiries without a portal listing');
+        assert.ok(G.daysBetween_(G.parseDate_(p.published_at), G.parseDate_(T.generated_for)) <= 30, p.property_id + ': unpublished means recent');
+      }
+      for (const w of T.weekly.filter(x => x.property_id === p.property_id)) {
+        const ws = G.parseDate_(w.week_start), n = L.filter(l => l.source === 'PORTAL_A' && G.parseDate_(l.created_at.slice(0, 10)) >= ws && G.parseDate_(l.created_at.slice(0, 10)) < ws + 7 * DAY).length;
+        assert.equal(w.email_contacts, n, p.property_id + ' ' + w.week_start);
+      }
+    }
+    for (const r of T.market) assert.ok(r.bedrooms <= { flat: 4, house: 6, country: 7 }[r.type] && r.bathrooms <= r.bedrooms, r.market_id);
+    const streetTown = {};
+    for (const p of T.properties) { const st = p.address.replace(/, \d+$/, ''); assert.ok(!streetTown[st] || streetTown[st] === p.town, st + ' in two towns'); streetTown[st] = p.town; }
+  });
+  test('market figures: the median is inside the range; unticking any single comparable moves it only a little', () => {
+    const jumps = [];
+    const wq = (pts, q) => { let tot = 0, acc = 0; const cum = []; pts.forEach(p => tot += p[1]); pts.forEach(p => { acc += p[1]; cum.push((acc - p[1] / 2) / tot); });
+      if (pts.length === 1 || q <= cum[0]) return pts[0][0]; for (let i = 1; i < pts.length; i++) if (q <= cum[i]) return pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * (q - cum[i - 1]) / (cum[i] - cum[i - 1]); return pts[pts.length - 1][0]; };
+    for (const m of pub) {
+      assert.ok(m.price.p25 <= m.price.reference && m.price.reference <= m.price.p75, m.id);
+      assert.equal(m.price.reference, Math.round(m.price.referenceExact), m.id);
+      const rows = m.comparables.rows.filter(r => r.w > 0), base = wq(rows.map(r => [r.j, r.w]).sort((a, b) => a[0] - b[0]), 0.5);
+      let worst = 0;
+      rows.forEach((r, k) => { worst = Math.max(worst, Math.abs(wq(rows.filter((x, i) => i !== k).map(x => [x.j, x.w]).sort((a, b) => a[0] - b[0]), 0.5) / base - 1)); });
+      jumps.push(worst);
+    }
+    assert.ok(Math.max(...jumps) < 0.08, 'worst jump ' + Math.max(...jumps));
+    assert.ok(jumps.filter(j => j <= 0.05).length / jumps.length >= 0.9, 'most reports move less than 5 %');
+    const w = G.capWeights_([10, 1, 1, 1, 1, 1, 1, 1, 1, 1], 0.15), tot = w.reduce((a, b) => a + b, 0);
+    assert.ok(Math.max(...w) / tot <= 0.15 + 1e-9, 'capped share');
+  });
+  test('page data: no internal team data, run kind or engine diagnostics; withdrawn homes placed to 100 m', () => {
+    for (const m of models.slice(0, 40)) {
+      const data = JSON.parse(G.renderReport_(m).match(/id="report-data">([\s\S]*?)<\/script>/)[1]).model;
+      for (const k of ['teamLeadEmail', 'team', 'office', 'mandate']) assert.ok(!(k in data.property), m.id + ' ' + k);
+      assert.ok(!('kind' in data), m.id);
+      for (const k of ['confidenceScore', 'nEffective', 'elasticity', 'scaleM']) assert.ok(!(k in data.price), m.id + ' ' + k);
+      assert.ok(data.property.agentEmail && data.property.agentPhone, m.id + ': the agent contact is there for the owner');
+      if (data.comparables) for (const r of data.comparables.rows) if (!r.s && r.x !== null) assert.ok(r.x % 100 === 0 && r.y % 100 === 0, m.id + ' withdrawn position');
+    }
+    G.setConfig_({ LISTING_LINKS: false });
+    const data = JSON.parse(G.renderReport_(pub[0]).match(/id="report-data">([\s\S]*?)<\/script>/)[1]).model;
+    assert.ok(data.comparables.rows.every(r => r.l === ''), 'LISTING_LINKS false: no links');
+    G.setConfig_({ LISTING_LINKS: true });
+  });
+  test('withheld price: no market figure, range, deviation, tier or target leaves the server; reason "large" first', () => {
+    const held = models.filter(m => !m.price.published);
+    assert.ok(held.length >= 1);
+    for (const m of held) {
+      for (const k of ['reference', 'p25', 'p75', 'deviation', 'tier', 'target', 'referenceExact']) assert.ok(!(k in m.price), m.id + ' ' + k);
+      assert.ok(!m.absorption, m.id);
+      if (m.property.area > 500) assert.match(m.texts.en.price, /very large homes/, m.id);
+      const page = renderClient(G.renderReport_(m));
+      assert.doesNotMatch(page, /simulator in section/, m.id + ': FAQ without the simulator');
+    }
+  });
+  test('wording: plurals and Spanish agreement, unpublished intro, no "−0.0 %", English typography', () => {
+    assert.equal(G.fill_(G.REPORT_UI.en.bedrooms, { n: 1 }), '1 bedroom');
+    assert.equal(G.fill_(G.REPORT_UI.es.bedrooms, { n: 3 }), '3 dormitorios');
+    for (const m of models) {
+      assert.doesNotMatch(m.texts.es.intro, /publicada|publicado/, m.id);
+      if (!m.visibility.published) assert.match(m.texts.en.intro, /joined our portfolio/, m.id);
+      const en = JSON.stringify(m.texts.en);
+      assert.doesNotMatch(en, /\d %|\d €/, m.id + ': English uses 12% and €310,000');
+      assert.doesNotMatch(en + JSON.stringify(m.texts.es), /[−-]0[.,]0 ?%/, m.id);
+      assert.doesNotMatch(m.texts.en.agent + m.texts.es.agent, /\b0 (viewings|brochures|visitas|dosieres)/, m.id);
+      if (m.portal.contacts4 === 0 && m.visibility.published) assert.doesNotMatch(m.texts.es.portal, /recibió 0 contactos/, m.id);
+    }
+    const en = renderClient(G.renderReport_(G.buildReportModel_('BH-1078', idx, { lang: 'en' })));
+    const plain = en.replace(/<[^>]+>/g, ' '); assert.doesNotMatch(plain, /\d %|\d €(?!\/)/, 'English page typography: ' + (plain.match(/.{40}(\d %|\d €(?!\/)).{20}/) || [''])[0]);
+  });
+  test('edit mode: the button only appears with #edit in the address', () => {
+    const h = G.renderReport_(models[0]);
+    assert.doesNotMatch(renderClient(h), /data-act="edit"/);
+    assert.match(renderClient(h, { hash: '#edit' }), /data-act="edit"/);
+  });
+  test('e-mail: two-by-two key figures, phone-friendly padding, sweep subject with the address', () => {
+    const m = G.buildReportModel_('BH-1043', idx, {}), e = G.buildEmail_(m, { kind: 'sweep' });
+    assert.match(e.html, /@media only screen and \(max-width:520px\)/);
+    assert.ok(!/width="25%"/.test(e.html));
+    assert.match(e.subject, /BH-1043 · .+, Puerto Lirio · 31 días sin contactos/);
+  });
+}
+{
+  const D = fresh({ requests: [
+    { timestamp: '2026-12-07 08:00', status: 'Pending', agent_email: 'hugo.serrano@brisahomes.example', property_id: 'BH-1078', language: 'English' },
+    { timestamp: '2026-12-07 08:02', status: 'Pending', agent_email: 'hugo.serrano@brisahomes.example', property_id: 'BH-1078', language: 'English' },
+    { timestamp: '2026-12-06 08:00', status: 'In queue', agent_email: 'hugo.serrano@brisahomes.example', property_id: 'BH-1120', language: 'English' }] });
+  runDaily(D);
+  const req = tabObjects(D, 'sheet-requests', 'Requests'), out = tabObjects(D, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form');
+  test('form: a repeated request the same day is marked Duplicate; a stuck "In queue" row is retried', () => {
+    assert.deepEqual(req.map(r => r.Status), ['In queue', 'Duplicate', 'In queue']);
+    assert.deepEqual(out.map(r => r.property_id).sort(), ['BH-1078', 'BH-1120']);
+    assert.ok('claimed_by' in tabObjects(D, 'sheet-outbox', 'Outbox')[0]);
+  });
+  test('execution log: no line is repeated (each merge note names its property)', () => {
+    const L = fresh(); L.LOG_LINES_.length = 0; runDaily(L);
+    assert.equal(new Set(L.LOG_LINES_).size, L.LOG_LINES_.length, L.LOG_LINES_.filter((x, i, a) => a.indexOf(x) !== i).join(' | '));
+  });
+  test('webhook: only https, and a non-2xx answer is a warning', () => {
+    const H = fresh({ config: { N8N_WEBHOOK_URL: 'http://n8n.example/webhook/reports' } }); H.LOG_LINES_.length = 0; runDaily(H);
+    assert.equal(H.__SHIM.fetches.length, 0); assert.ok(H.LOG_LINES_.some(l => /must start with https/.test(l)));
+    const K = fresh({ config: { N8N_WEBHOOK_URL: 'https://n8n.example/webhook/reports' } }); K.UrlFetchApp.fetch = () => ({ getResponseCode: () => 403 });
+    K.LOG_LINES_.length = 0; runDaily(K); assert.ok(K.LOG_LINES_.some(l => /^WARN  n8n webhook answered HTTP 403/.test(l)));
+  });
+  test('secrets: Script Properties take precedence over the config file', () => {
+    const P = fresh(); P.__SHIM.props.EDIT_KEY = 'from-props'; P.resetConfig_();
+    P.setConfig_({ REQUESTS_SHEET_ID: 'sheet-requests', QUEUE_SHEET_ID: 'sheet-outbox', FIXED_NOW: '2026-12-07' });
+    assert.equal(P.getConfig_().EDIT_KEY, 'from-props');
+  });
+  test('outbox: sent e-mails older than OUTBOX_KEEP_DAYS lose recipients and body, keep the audit columns', () => {
+    const O = fresh(); runDaily(O);
+    const sh = O.SpreadsheetApp.openById('sheet-outbox').getSheetByName('Outbox'), h = sh._rows[0];
+    sh._rows[1][h.indexOf('status')] = 'SENT'; sh._rows[1][h.indexOf('created_at')] = '2026-10-01';
+    O.purgeOutbox_();
+    const r = tabObjects(O, 'sheet-outbox', 'Outbox')[0];
+    assert.equal(r.to, ''); assert.equal(r.body_html, ''); assert.equal(r.status, 'SENT'); assert.ok(r.property_id);
+  });
+}
+{
+  const wf = JSON.parse(readFileSync(new URL('../n8n/report-mailer.workflow.json', import.meta.url), 'utf8'));
+  test('n8n mailer: claims each row with its execution id and checks it is still its own before sending', () => {
+    const txt = JSON.stringify(wf);
+    assert.match(txt, /claimed_by/); assert.match(txt, /\$execution\.id/);
+    assert.ok(wf.nodes.some(n => n.type === 'n8n-nodes-base.code' && /ALLOWED_DOMAINS/.test(JSON.stringify(n.parameters))), 'recipient check');
+    assert.equal(wf.settings.timezone, 'Europe/Madrid');
   });
 }
 
