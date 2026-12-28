@@ -16,9 +16,9 @@
  * earlier day is closed (its pending form requests go back to "Pending") before today's starts.
  */
 
-var REQ_STATUS = { PENDING: 'Pending', QUEUED: 'In queue', DONE: 'Done', NOT_FOUND: 'Not found' };
+var REQ_STATUS = { PENDING: 'Pending', QUEUED: 'In queue', DONE: 'Done', NOT_FOUND: 'Not found', DUPLICATE: 'Duplicate' };
 var OUTBOX_HEADERS = ['batch_id', 'created_at', 'status', 'kind', 'property_id', 'lang', 'to', 'cc', 'bcc', 'subject',
-                      'body_html', 'file_id', 'file_name', 'file_url', 'price_published', 'request_row', 'sent_at', 'error'];
+                      'body_html', 'file_id', 'file_name', 'file_url', 'price_published', 'request_row', 'sent_at', 'error', 'claimed_by'];
 var RUN_LOG_HEADERS = ['run_id', 'started', 'finished', 'form_jobs', 'sweep_jobs', 'reports', 'errors', 'price_not_published',
                        'batches', 'bq_bytes', 'bq_cost_usd'];
 var PROP = { RUN: 'RUN_STATE' };
@@ -98,19 +98,30 @@ function prepareRun_() {
   log_('START Run ' + runId + (c.TEST_MODE ? ' (TEST MODE)' : ''));
   var folder = dayFolder_();
   var data = loadDayData_(folder), idx = indexData_(data);
-  var jobs = [], seen = {};
+  var jobs = [], seen = {}, marks = [];
 
   if (c.RUN_FORM_REQUESTS) {
     var sh = sheet_(c.REQUESTS_SHEET_ID, c.REQUESTS_TAB), values = sh.getDataRange().getValues(), H = headerIndex_(values[0]);
+    var inOutbox = outboxRequestRows_(), perKey = {}, perRequester = {};
     for (var r = 1; r < values.length; r++) {
-      if (String(values[r][H.status]).trim() !== REQ_STATUS.PENDING) continue;
+      var status = String(values[r][H.status]).trim();
+      // "In queue" with no e-mail in the outbox: a run marked it and then stopped before queuing it. It is retried.
+      if (status === REQ_STATUS.QUEUED && !inOutbox[r + 1]) log_('WARN  Row ' + (r + 1) + ' was left "In queue" without a report: retrying it');
+      else if (status !== REQ_STATUS.PENDING) continue;
       var pid = String(values[r][H.property_id]).trim().toUpperCase();
-      if (!idx.properties[pid]) { sh.getRange(r + 1, H.status + 1).setValue(REQ_STATUS.NOT_FOUND); log_('WARN  Row ' + (r + 1) + ': ' + pid + ' not in the portfolio'); continue; }
+      if (!idx.properties[pid]) { marks.push([r + 1, REQ_STATUS.NOT_FOUND]); log_('WARN  Row ' + (r + 1) + ': ' + pid + ' not in the portfolio'); continue; }
       // The form's e-mail field is typed by people: only company addresses receive a report; otherwise it goes to the listing agent
       var asked = String(values[r][H.agent_email]).trim(), requester = allowedRequester_(asked);
       if (asked && !requester) log_('WARN  Row ' + (r + 1) + ': ' + asked + ' is not a company address, the report goes to the listing agent');
+      // One report per property and requester per day: repeated submissions are marked, not sent again
+      var key = pid + '|' + (requester || '-'), who = requester || '-';
+      if (perKey[key]) { marks.push([r + 1, REQ_STATUS.DUPLICATE]); log_('INFO  Row ' + (r + 1) + ': same request as row ' + perKey[key] + ', marked Duplicate'); continue; }
+      if (jobs.length >= c.MAX_FORM_REPORTS_PER_DAY || (perRequester[who] || 0) >= c.MAX_FORM_REPORTS_PER_REQUESTER) {
+        log_('WARN  Row ' + (r + 1) + ': daily limit of form reports reached, it stays Pending for tomorrow'); continue;
+      }
+      perKey[key] = r + 1; perRequester[who] = (perRequester[who] || 0) + 1;
       jobs.push({ kind: 'form', propertyId: pid, lang: parseLang_(values[r][H.language]), requester: requester, requesterName: requester ? nameFromEmail_(requester) : '', row: r + 1 });
-      sh.getRange(r + 1, H.status + 1).setValue(REQ_STATUS.QUEUED);
+      marks.push([r + 1, REQ_STATUS.QUEUED]);
       seen[pid] = true;
     }
   }
@@ -128,9 +139,24 @@ function prepareRun_() {
     jobs = jobs.concat(sweep);
   }
   log_('INFO  ' + formJobs + ' form requests + ' + (jobs.length - formJobs) + ' sweep reports');
+  // Jobs and state are saved BEFORE the requests change status: if the execution stops in between, the next run
+  // finds the requests still Pending (or "In queue" with no e-mail, which it retries), never lost
   writeJson_(folder, '_jobs_' + runId + '.json', jobs);
-  setRunState_({ runId: runId, folderId: folder.getId(), cursor: 0, started: started, batches: 0,
+  setRunState_({ runId: runId, folderId: folder.getId(), cursor: 0, started: started, t0: Date.now(), batches: 0,
                  formJobs: formJobs, sweepJobs: jobs.length - formJobs, reports: 0, errors: 0, notPublished: 0, bytes: data.bytes || 0 });
+  if (marks.length) marks.forEach(function (mk) { sh.getRange(mk[0], H.status + 1).setValue(mk[1]); });
+}
+
+/** Request rows that already have an e-mail in the outbox (queued, being sent or sent). */
+function outboxRequestRows_() {
+  var c = getConfig_(), out = {};
+  try {
+    var sh = SpreadsheetApp.openById(c.QUEUE_SHEET_ID).getSheetByName(c.QUEUE_TAB);
+    if (!sh || sh.getLastRow() < 2) return out;
+    var v = sh.getDataRange().getValues(), h = v[0], iRow = h.indexOf('request_row'), iSt = h.indexOf('status');
+    for (var r = 1; r < v.length; r++) if (v[r][iRow] !== '' && String(v[r][iSt]) !== 'ERROR') out[Number(v[r][iRow])] = true;
+  } catch (e) { log_('WARN  Outbox not readable: ' + e.message); }
+  return out;
 }
 
 /** The day's data: from the Drive cache when an earlier batch already loaded it. */
@@ -167,13 +193,13 @@ function processBatch_(t0) {
       var file = folder.createFile(reportFileName_(m), renderReport_(m), MimeType.HTML);
       var mail = buildEmail_(m, job);
       rows.push([st.runId, isoDate_(todayMs_()), 'PENDING', job.kind, m.id, m.lang, mail.to, mail.cc, mail.bcc, mail.subject,
-                 mail.html, file.getId(), file.getName(), file.getUrl(), m.price.published ? 'yes' : 'no', job.row || '', '', '']);
+                 mail.html, file.getId(), file.getName(), file.getUrl(), m.price.published ? 'yes' : 'no', job.row || '', '', '', '']);
       st.reports++;
       if (!m.price.published) st.notPublished++;
       log_('OK    ' + job.kind + ' ' + m.id + ' (' + m.lang + ')' + (m.price.published ? '' : ' · price not published'));
     } catch (e) {
       st.errors++;
-      rows.push([st.runId, isoDate_(todayMs_()), 'ERROR', job.kind, job.propertyId, job.lang, '', '', '', '', '', '', '', '', '', job.row || '', '', String(e && e.message || e)]);
+      rows.push([st.runId, isoDate_(todayMs_()), 'ERROR', job.kind, job.propertyId, job.lang, '', '', '', '', '', '', '', '', '', job.row || '', '', String(e && e.message || e), '']);
       log_('ERROR ' + job.propertyId + ': ' + (e && e.message || e));
     }
     // One row and one saved cursor per report: a stopped execution never queues the same e-mail twice
@@ -202,10 +228,13 @@ function finaliseRun_(st) {
   if (st.reports) notifyN8n_(st);
   var cost = round_(st.bytes / Math.pow(1024, 4) * c.USD_PER_TB, 4);
   try {
-    sheet_(c.QUEUE_SHEET_ID, c.RUN_LOG_TAB, RUN_LOG_HEADERS).appendRow([st.runId, new Date(st.started).toISOString(), new Date(runClock_()).toISOString(),
+    // Local time of the office (TIMEZONE); "finished" adds the real time the run took
+    var finished = st.started + Math.max(Date.now() - (st.t0 || Date.now()), 0);
+    sheet_(c.QUEUE_SHEET_ID, c.RUN_LOG_TAB, RUN_LOG_HEADERS).appendRow([st.runId, localStamp_(st.started), localStamp_(finished),
       st.formJobs, st.sweepJobs, st.reports, st.errors, st.notPublished, st.batches, st.bytes, cost]);
   } catch (e) { log_('WARN  Run log not written: ' + e.message); }
   try { purgeOldFolders_(); } catch (e) { log_('WARN  Retention skipped: ' + e.message); }
+  try { purgeOutbox_(); } catch (e) { log_('WARN  Outbox clean-up skipped: ' + e.message); }
   log_('END   ' + st.reports + ' reports queued, ' + st.errors + ' errors, ' + st.batches + ' batch(es), BigQuery ≈ ' + cost + ' USD');
   return st;
 }
@@ -214,32 +243,62 @@ function finaliseRun_(st) {
 function notifyN8n_(st) {
   var c = getConfig_();
   if (!c.N8N_WEBHOOK_URL) { log_('INFO  No webhook configured: the n8n schedule will send the batch'); return; }
+  // The token travels in a header: never over plain http
+  if (!/^https:\/\//i.test(String(c.N8N_WEBHOOK_URL))) { log_('WARN  N8N_WEBHOOK_URL must start with https://: webhook not called, the schedule will send the batch'); return; }
   try {
-    var res = UrlFetchApp.fetch(c.N8N_WEBHOOK_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    var res = UrlFetchApp.fetch(c.N8N_WEBHOOK_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, followRedirects: false,
       headers: { 'X-Webhook-Token': c.N8N_WEBHOOK_TOKEN }, payload: JSON.stringify({ batch_id: st.runId, reports: st.reports }) });
-    log_('INFO  n8n webhook: HTTP ' + res.getResponseCode());
+    var code = res.getResponseCode();
+    if (code >= 200 && code < 300) log_('INFO  n8n webhook: HTTP ' + code);
+    else log_('WARN  n8n webhook answered HTTP ' + code + ': the schedule will send the batch');
   } catch (e) { log_('WARN  n8n webhook failed (' + e.message + '): the schedule will retry'); }
 }
 
 /**
- * Day folders are named YYYY-MM-DD; the ones older than RETENTION_DAYS go to the bin. Only folders
- * this system created (they hold its _data.json cache) are touched, never a folder someone made by hand.
+ * Day folders are named YYYY-MM-DD; the ones older than RETENTION_DAYS go to the Drive bin (Drive empties it after
+ * about 30 days), or are deleted for good with DELETE_PERMANENTLY. Only folders this system created (they hold its
+ * _data.json cache) are touched, never a folder someone made by hand.
  */
 function purgeOldFolders_() {
   var c = getConfig_(), limit = todayMs_() - c.RETENTION_DAYS * DAY_MS, it = DriveApp.getFolderById(c.REPORTS_FOLDER_ID).getFolders(), n = 0;
   while (it.hasNext()) {
     var f = it.next(), d = parseDate_(f.getName());
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f.getName()) || !(d < limit) || !f.getFilesByName('_data.json').hasNext()) continue;
-    try { f.setTrashed(true); n++; } catch (e) { log_('WARN  Could not delete folder ' + f.getName() + ': ' + e.message); }
+    try {
+      if (c.DELETE_PERMANENTLY && typeof Drive !== 'undefined' && Drive.Files && Drive.Files.remove) Drive.Files.remove(f.getId());
+      else f.setTrashed(true);
+      n++;
+    } catch (e) { log_('WARN  Could not delete folder ' + f.getName() + ': ' + e.message); }
   }
-  if (n) log_('INFO  ' + n + ' folder(s) older than ' + c.RETENTION_DAYS + ' days deleted');
+  if (n) log_('INFO  ' + n + ' folder(s) older than ' + c.RETENTION_DAYS + ' days ' + (c.DELETE_PERMANENTLY ? 'deleted' : 'moved to the Drive bin'));
+}
+
+/** SENT outbox rows older than OUTBOX_KEEP_DAYS keep the audit trail (batch, dates, property, status) and lose the personal data. */
+function purgeOutbox_() {
+  var c = getConfig_(), sh = SpreadsheetApp.openById(c.QUEUE_SHEET_ID).getSheetByName(c.QUEUE_TAB);
+  if (!sh || sh.getLastRow() < 2 || !(c.OUTBOX_KEEP_DAYS > 0)) return;
+  var v = sh.getDataRange().getValues(), h = v[0], limit = todayMs_() - c.OUTBOX_KEEP_DAYS * DAY_MS, n = 0;
+  var blank = ['to', 'cc', 'bcc', 'subject', 'body_html', 'file_url'].map(function (k) { return h.indexOf(k); }).filter(function (i) { return i >= 0; });
+  for (var r = 1; r < v.length; r++) {
+    if (String(v[r][h.indexOf('status')]) !== 'SENT' || !(parseDate_(v[r][h.indexOf('created_at')]) < limit)) continue;
+    if (!blank.some(function (i) { return v[r][i] !== ''; })) continue;
+    blank.forEach(function (i) { sh.getRange(r + 1, i + 1).setValue(''); }); n++;
+  }
+  if (n) log_('INFO  ' + n + ' sent e-mail(s) older than ' + c.OUTBOX_KEEP_DAYS + ' days blanked in the outbox');
+}
+
+/** 'yyyy-MM-dd HH:mm:ss' in the office's time zone. With FIXED_NOW the clock is already the office's wall clock. */
+function localStamp_(ms) {
+  var c = getConfig_();
+  if (c.FIXED_NOW) return new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
+  return Utilities.formatDate(new Date(ms), c.TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
 }
 
 // ---------------------------------------------------------------------------
 // Helpers: lock, state, Drive, Sheets
 // ---------------------------------------------------------------------------
 
-/** Clock for the run log: the real time, or the run hour on the pinned day when FIXED_NOW is set (demo, tests). */
+/** Clock for the run log: the real time, or the run hour (office time) on the pinned day when FIXED_NOW is set (demo, tests). */
 function runClock_() {
   var c = getConfig_();
   return c.FIXED_NOW ? parseDate_(c.FIXED_NOW) + c.RUN_HOUR * 3600000 : Date.now();

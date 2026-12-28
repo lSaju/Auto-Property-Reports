@@ -88,7 +88,11 @@
   G.HtmlService = { createHtmlOutputFromFile: n => { if (!(n in S.html)) throw new Error('No html file ' + n); return { getContent: () => S.html[n] }; } };
   const p2 = n => String(n).padStart(2, '0');
   G.Utilities = {
-    formatDate: (d, tz, f) => f.replace('yyyy', d.getFullYear()).replace('MM', p2(d.getMonth() + 1)).replace('dd', p2(d.getDate())).replace('HH', p2(d.getHours())).replace('mm', p2(d.getMinutes())),
+    formatDate: (d, tz, f) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+        .formatToParts(d).map(x => [x.type, x.value]));
+      return f.replace('yyyy', p.year).replace('MM', p.month).replace('dd', p.day).replace('HH', p.hour).replace('mm', p.minute).replace('ss', p.second);
+    },
     sleep: () => {},
   };
   G.Logger = { log: m => S.logs.push(String(m)) };

@@ -15,7 +15,7 @@ var QUERIES = {
     '       p.area, p.rooms, p.baths, p.parking, p.terrace, p.garden, p.pool, p.lift,\n' +
     '       p.asking_price, SAFE_DIVIDE(p.asking_price, p.area) AS unit_price, p.lat, p.lon,\n' +
     '       p.portal_ad_id, p.portal_state, CAST(p.published_at AS STRING) AS published_at, p.operation, p.mandate, p.lang,\n' +
-    '       a.full_name AS agent_name, a.email AS agent_email, a.team, a.office, t.lead_email AS team_lead_email,\n' +
+    '       a.full_name AS agent_name, a.email AS agent_email, a.phone AS agent_phone, a.team, a.office, t.lead_email AS team_lead_email,\n' +
     '       p.viewings, p.exposes\n' +
     'FROM `{project}.{dataset}.properties` p\n' +
     'JOIN `{project}.{dataset}.agents` a USING (agent_id)\n' +
@@ -66,8 +66,9 @@ function sql_(name) {
 
 /** Runs a query and returns {rows: [{col: value}], bytes}. Numbers and booleans are typed from the schema. */
 function bqQuery_(sql) {
-  var project = getConfig_().BQ_PROJECT;
-  var res = BigQuery.Jobs.query({ query: sql, useLegacySql: false, timeoutMs: 120000 }, project);
+  var c = getConfig_(), project = c.BQ_PROJECT;
+  // maximumBytesBilled: a wrong query (a missing filter, a table that grew) fails at no cost instead of billing a full scan
+  var res = BigQuery.Jobs.query({ query: sql, useLegacySql: false, timeoutMs: 120000, maximumBytesBilled: String(c.BQ_MAX_BYTES_BILLED) }, project);
   var jobId = res.jobReference.jobId, location = res.jobReference.location;
   while (!res.jobComplete) {
     Utilities.sleep(1000);

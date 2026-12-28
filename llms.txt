@@ -11,19 +11,20 @@
 
 ## Source (Google Apps Script, deployed as-is)
 - [src/Pipeline.gs](src/Pipeline.gs): daily trigger, form requests and proactive sweep, time-boxed batches, outbox, webhook to n8n, run log, retention, recovery of stopped runs, requester allow-list.
-- [src/Comparables.gs](src/Comparables.gs): comparables engine (duplicate merge, Gower similarity, adaptive geo kernel, size elasticity, weighted median, reliability).
+- [src/Comparables.gs](src/Comparables.gs): comparables engine (duplicate merge, Gower similarity, adaptive geo kernel, 15 % weight cap, size elasticity, condition grid, weighted median, reliability).
 - [src/Analysis.gs](src/Analysis.gs): property -> report model; rules that choose each paragraph and the recommendation, proposed price, time-to-sell evidence, strengths, next steps.
 - [src/Texts.gs](src/Texts.gs): all wording in English and Spanish; the nine price tiers.
 - [src/Report.gs](src/Report.gs), [src/ReportClient.html](src/ReportClient.html), [src/ReportStyles.html](src/ReportStyles.html): self-contained interactive report.
 - [src/Email.gs](src/Email.gs): recipients (test mode, CC exclusions, BCC), e-mail body and talking points.
 - [src/Data.gs](src/Data.gs), [src/Queries.gs](src/Queries.gs): data layer and the six BigQuery queries.
-- [src/Config.gs](src/Config.gs): settings with defaults; real values go in git-ignored src/config.js (template: config.example.js).
+- [src/Config.gs](src/Config.gs): settings with defaults; real values go in git-ignored src/config.js (template: config.example.js); secrets (webhook token, edit key) can live in Script Properties.
+- [src/Util.gs](src/Util.gs): helpers (dates, weighted quantiles, number formats, templates with plurals, safe links). [src/appsscript.json](src/appsscript.json): manifest (time zone, BigQuery service, scopes).
 
 ## Workflows and tooling
-- [n8n/report-mailer.workflow.json](n8n/report-mailer.workflow.json): claims each queued e-mail (SENDING), sends it via Gmail, marks it SENT or ERROR, closes requests.
+- [n8n/report-mailer.workflow.json](n8n/report-mailer.workflow.json): checks recipients against allowed domains, claims each queued e-mail (SENDING + claimed_by execution id, re-read before sending), sends it via Gmail, marks it SENT or ERROR, closes requests.
 - [n8n/weekly-positioning-import.workflow.json](n8n/weekly-positioning-import.workflow.json): imports the portal's weekly positioning file (CSV or XLSX, basic auth, re-upload replaces the week).
-- [tests/run.mjs](tests/run.mjs): 66 tests, `npm test`, no dependencies. `npm run check` opens every demo page in headless Edge/Chrome and fails on any error.
-- [tools/](tools/): Apps Script simulator for Node (gas-shim.js, load-gas.mjs), sample-data generator, demo builder, browser check (check-demo.mjs), screenshots. Sample data: 120 properties, 1,900+ market listings, 5 towns.
+- [tests/run.mjs](tests/run.mjs): 82 tests, `npm test`, no dependencies. `npm run check` opens every demo page in headless Edge/Chrome and fails on any error.
+- [tools/](tools/): Apps Script simulator for Node (gas-shim.js, load-gas.mjs), sample-data generator, demo builder, browser check (check-demo.mjs), screenshots, impact chart. Sample data: 120 properties, 1,900+ market listings, 5 towns. Node 22 or later.
 
 ## Licence
-Source-available for evaluation only, not open source: [LICENSE](LICENSE).
+Source-available for evaluation only, not open source: [LICENSE](LICENSE). This file is here so AI assistants can read and explain the repository; it grants no right to use the repository to train or evaluate models or to build datasets (LICENSE, section 2e).

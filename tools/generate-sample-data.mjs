@@ -30,7 +30,17 @@ const SUBTYPES = { flat: ['apartment', 'apartment', 'apartment', 'penthouse', 'd
 const CONDITIONS = ['good', 'good', 'good', 'renovate', 'new'];
 const AREA = { flat: [55, 160], house: [130, 380], country: [180, 520] };
 const SOURCES = ['Portal A', 'Portal B', 'Portal C', 'Agency websites'];
-const STREETS = ['Calle del Faro', 'Avenida de las Gaviotas', 'Calle Coral', 'Paseo de la Brisa', 'Calle Salinas', 'Camino del Olivar', 'Calle Mistral', 'Plaza de la Concha', 'Calle Velero', 'Camino de la Ermita'];
+// Each town has its own streets: the same street name never appears in two towns
+const STREETS = [
+  ['Calle del Faro', 'Paseo de la Brisa', 'Calle Velero', 'Avenida del Puerto', 'Calle Ancla', 'Plaza de la Lonja'],
+  ['Avenida de las Gaviotas', 'Calle Mirador', 'Calle de los Pinos', 'Paseo Alto', 'Calle Mistral', 'Plaza del Reloj'],
+  ['Camino del Olivar', 'Camino de la Ermita', 'Calle Huerta Vieja', 'Calle del Molino', 'Calle Acequia', 'Plaza de la Fuente'],
+  ['Calle Coral', 'Plaza de la Concha', 'Calle Salinas', 'Paseo Marítimo', 'Calle Almendro', 'Calle de la Muralla'],
+  ['Calle de la Estación', 'Avenida del Parque', 'Calle Colina', 'Calle Jazmín', 'Paseo de los Tilos', 'Plaza Mayor'],
+];
+/** Bedrooms and bathrooms that look like real homes: capped by type, bathrooms follow the bedrooms. */
+const BED_CAP = { flat: 4, house: 6, country: 7 };
+const bathsFor = (beds, noise) => Math.max(1, Math.min(beds, Math.round(beds * 0.55 + 0.35 + noise)));
 
 /** Centre of a district: on a ring 1.6 km around the town centre, so neighbouring districts do not overlap. */
 function districtCentre(t, di) {
@@ -74,8 +84,8 @@ for (const t of TOWNS) t.districts.forEach(([district, factor], di) => {
         market_id: 'MF' + (mid++), town: t.town, district, type, subtype: pick(SUBTYPES[type]), condition: cond,
         total_area: area, plot_area: type === 'flat' ? null : Math.round(area * (1 + rnd() * 3)),
         terrace_area: rnd() < 0.55 ? Math.round(5 + rnd() * 30) : 0,
-        bedrooms: Math.max(1, Math.round(area / (type === 'flat' ? 32 : 45) + gauss() * 0.6)),
-        bathrooms: Math.max(1, Math.round(area / 70 + gauss() * 0.4)),
+        bedrooms: Math.min(BED_CAP[type], Math.max(1, Math.round(area / (type === 'flat' ? 32 : 45) + gauss() * 0.6))),
+        bathrooms: 0,
         price: Math.round(ppsqm * area / 1000) * 1000, lat: +lat.toFixed(6), lon: +lon.toFixed(6),
         status: active ? 'active' : 'withdrawn', end_date: end, days_on_market: dom,
         listings: 1 + (rnd() < 0.25 ? 1 : 0) + (rnd() < 0.08 ? 1 : 0),
@@ -83,6 +93,7 @@ for (const t of TOWNS) t.districts.forEach(([district, factor], di) => {
         portal_ad_id: rnd() < 0.4 ? String(80000000 + Math.floor(rnd() * 9999999)) : null,
         listing_url: active ? 'https://market-feed.example/home/' + mid : null,
       };
+      rec.bathrooms = bathsFor(rec.bedrooms, gauss() * 0.4);
       rec.price_per_sqm = r2(rec.price / area);
       rec.portal_state = rec.portal_ad_id ? (active ? 'active' : 'inactive') : null;
       market.push(rec);
@@ -99,6 +110,8 @@ const AGENTS = [
   ['Diego Molina', 'diego.molina', 'Vallesol', 'Inland'], ['Sara Gil', 'sara.gil', 'Cala Serena', 'Coast'],
   ['Pablo Ruiz', 'pablo.ruiz', 'Monteluz', 'Inland'], ['Elena Soto', 'elena.soto', 'Cala Serena', 'Coast'],
 ];
+// Fictitious numbers: the 555 range is not assigned in Spain
+const PHONE = i => '+34 555 010 ' + String(201 + i * 7);
 const LEADS = { Coast: 'raul.ortega', Hills: 'marta.vidal', Inland: 'ines.prado' };
 const MAIL = u => u + '@brisahomes.example';
 
@@ -114,14 +127,14 @@ const SPEC = [
   ['BH-1181', 2, 0, 'house', 205, 4, 2, 0.97, 45, 4, true, 'es', 'exclusive'],
   ['BH-1196', 3, 0, 'flat', 88, 2, 2, 1.22, 91, 5, true, 'es', 'open'],
   ['BH-1204', 3, 1, 'house', 180, 4, 3, 1.11, 12, 7, true, 'en', 'open'],
-  ['BH-1217', 3, 2, 'flat', 72, 2, 1, 0.88, 3, 5, true, 'en', 'exclusive'],
+  ['BH-1217', 3, 2, 'flat', 72, 2, 1, 0.92, 3, 5, true, 'en', 'exclusive'],
   ['BH-1225', 4, 0, 'flat', 102, 3, 2, 1.04, 61, 6, true, 'es', 'open'],
   ['BH-1238', 4, 1, 'flat', 64, 1, 1, 1.35, 121, 6, true, 'es', 'open'],
   ['BH-1249', 4, 2, 'house', 260, 5, 3, 1.14, 33, 6, true, 'en', 'open'],
   ['BH-1253', 0, 1, 'flat', 135, 3, 2, 1.19, 20, 1, true, 'en', 'exclusive'],
   ['BH-1262', 1, 0, 'house', 210, 4, 3, 1.02, 7, 3, true, 'es', 'exclusive'],
   ['BH-1270', 2, 0, 'flat', 90, 3, 1, 1.12, 50, 4, true, 'es', 'open'],
-  ['BH-1284', 0, 2, 'house', 150, 3, 2, 0.96, 2, 0, true, 'en', 'exclusive'],
+  ['BH-1284', 0, 2, 'house', 150, 3, 2, 0.88, 2, 0, true, 'en', 'exclusive'],
   ['BH-1291', 3, 0, 'flat', 115, 3, 2, 1.06, 26, 7, true, 'es', 'open'],
   ['BH-1305', 1, 2, 'flat', 95, 3, 2, 1.17, 31, 3, true, 'en', 'open'],
   ['BH-1312', 4, 0, 'country', 340, 5, 3, 1.09, 18, 6, true, 'es', 'open'],
@@ -142,11 +155,12 @@ const PORTFOLIO_SIZE = 120;
     const ti = Math.floor(r2n() * TOWNS.length), di = Math.floor(r2n() * TOWNS[ti].districts.length);
     const type = r2n() < 0.68 ? 'flat' : r2n() < 0.8 ? 'house' : 'country';
     const area = Math.round(type === 'flat' ? 50 + r2n() * 105 : type === 'house' ? 120 + r2n() * 220 : 180 + r2n() * 300);
-    const rooms = Math.max(1, Math.round(area / (type === 'flat' ? 32 : 48)));
-    const baths = Math.max(1, Math.round(area / 70));
+    const rooms = Math.min(BED_CAP[type], Math.max(1, Math.round(area / (type === 'flat' ? 32 : 48))));
+    const baths = bathsFor(rooms, 0);
     // How owners price in real life: a few slightly below the market, about a quarter in line, most of them above it
     const u = r2n();
-    const over = Math.round((u < 0.08 ? 0.93 + r2n() * 0.05 : u < 0.35 ? 0.98 + r2n() * 0.08 : 1.06 + r2n() * 0.26) * 100) / 100;
+    // (at most ~22 % above: beyond that a listing is a hand-written case, not the typical portfolio)
+    const over = Math.round((u < 0.08 ? 0.93 + r2n() * 0.05 : u < 0.35 ? 0.98 + r2n() * 0.08 : 1.06 + r2n() * 0.16) * 100) / 100;
     let quiet = Math.floor(r2n() * 140); if (isSweepDay(quiet)) quiet++;
     const agents = AGENTS_BY_TOWN[ti];
     SPEC.push(['BH-' + (1400 + k * 7), ti, di, type, area, rooms, baths, over, quiet, agents[Math.floor(r2n() * agents.length)],
@@ -155,7 +169,9 @@ const PORTFOLIO_SIZE = 120;
 }
 
 const properties = [], leads = [], positioning = [], weekly = [];
-for (const [id, ti, di, type, area, rooms, baths, over, daysNoLead, ai, published, lang, mandate] of SPEC) {
+for (const [id, ti, di, type, area, rooms, baths, over, quietDays, ai, published, lang, mandate] of SPEC) {
+  // A listing not yet on the portal is a recent one: its last contact (website, phone) is a few days old at most
+  const daysNoLead = published ? quietDays : Math.min(quietDays, 2 + quietDays % 7);
   const t = TOWNS[ti], [district, factor] = t.districts[di];
   const [clat, clon] = districtCentre(t, di);
   const [lat, lon] = offset(clat, clon, SPREAD[type] * 0.8);
@@ -163,32 +179,41 @@ for (const [id, ti, di, type, area, rooms, baths, over, daysNoLead, ai, publishe
   // Asking prices in the feed sit a few % above fair value (part of the market is overpriced): "over" is measured against that level
   const price = Math.round(fair * 1.04 * over * area / 5000) * 5000;
   const [agent, user, , team] = AGENTS[ai];
-  const publishedDays = Math.max(daysNoLead + 40 + Math.round(rnd() * 120), 60);
+  const publishedDays = published ? Math.max(daysNoLead + 40 + Math.round(rnd() * 120), 60) : daysNoLead + 4 + Math.round(rnd() * 6);
   const p = {
-    property_id: id, address: pick(STREETS) + ', ' + (2 + Math.floor(rnd() * 60)), town: t.town, district, neighbourhood: district,
+    property_id: id, address: pick(STREETS[ti]) + ', ' + (2 + Math.floor(rnd() * 60)), town: t.town, district, neighbourhood: district,
     type, subtype: type === 'flat' ? 'apartment' : type === 'house' ? 'detached' : 'country house', condition: 'good',
     area, rooms, baths, parking: rnd() < 0.5 ? 1 : 0, terrace: 1, garden: type === 'flat' ? 0 : 1, pool: type === 'flat' ? 0 : (rnd() < 0.5 ? 1 : 0), lift: type === 'flat' ? 1 : 0,
     asking_price: price, unit_price: r2(price / area), lat: +lat.toFixed(6), lon: +lon.toFixed(6),
     portal_ad_id: published ? String(90000000 + Math.floor(rnd() * 999999)) : null, portal_state: published ? 'active' : null,
     published_at: iso(T0 - publishedDays * DAY), operation: 'sale', mandate, lang,
-    agent_name: agent, agent_email: MAIL(user), team, office: t.town, team_lead_email: MAIL(LEADS[team]),
-    viewings: Math.round(rnd() * 9), exposes: Math.round(8 + rnd() * 70),
+    agent_name: agent, agent_email: MAIL(user), agent_phone: PHONE(ai), team, office: t.town, team_lead_email: MAIL(LEADS[team]),
   };
-  // Leads: spread over the listing's life, the last one exactly daysNoLead days ago
-  const nLeads = Math.round(2 + rnd() * 10);
-  const leadSources = ['PORTAL_A', 'PORTAL_A', 'PORTAL_A', 'PORTAL_B', 'PORTAL_C', 'WEBSITE', 'OTHER'];
+  // Leads: spread over the listing's life, the last one exactly daysNoLead days ago. Without a portal listing they can
+  // only come from our website or other channels (phone, signage, referrals).
+  const nLeads = published ? Math.round(2 + rnd() * 10) : 1 + Math.floor(rnd() * 3);
+  const leadSources = published ? ['PORTAL_A', 'PORTAL_A', 'PORTAL_A', 'PORTAL_B', 'PORTAL_C', 'WEBSITE', 'OTHER'] : ['WEBSITE', 'WEBSITE', 'OTHER'];
+  const mine = [];
   for (let k = 0; k < nLeads; k++) {
     const ago = k === 0 ? daysNoLead : daysNoLead + Math.round(rnd() * (publishedDays - daysNoLead));
-    leads.push({ property_id: id, source: pick(leadSources), created_at: iso(T0 - ago * DAY) + ' ' + String(9 + Math.floor(rnd() * 9)).padStart(2, '0') + ':15' });
+    const l = { property_id: id, source: pick(leadSources), created_at: iso(T0 - ago * DAY) + ' ' + String(9 + Math.floor(rnd() * 9)).padStart(2, '0') + ':15' };
+    leads.push(l); mine.push({ ...l, ms: T0 - ago * DAY });
   }
+  // The agent's work follows the enquiries: some become viewings, each one gets a brochure (plus matching buyers from our database)
+  p.viewings = Math.round(nLeads * (0.3 + rnd() * 0.4));
+  p.exposes = Math.round(nLeads * (1 + rnd() * 2));
   if (published) {
     const agencies = mandate === 'exclusive' ? 1 : 1 + Math.floor(rnd() * 5);
     positioning.push({ property_id: id, rank: Math.floor(rnd() * agencies), package: pick(['regular', 'featured', 'top', 'top_plus']), agencies, file_date: iso(T0 - 3 * DAY) });
     const weeks = Math.floor(publishedDays / 7);
+    // Views over time: most listings fade after the first weeks, some hold steady, a few pick up again (refreshed listing)
+    const shape = rnd(), base = 40 + rnd() * 70;
     for (let w = weeks; w >= 1; w--) {
-      const ws = T0 - w * 7 * DAY - ((new Date(T0).getUTCDay() + 6) % 7) * DAY;
-      const fade = Math.max(0.25, 1 - (weeks - w) / (weeks * 1.4));
-      weekly.push({ property_id: id, week_start: iso(ws), views: Math.round((40 + rnd() * 90) * fade / over), favourites: Math.round(rnd() * 5 * fade), email_contacts: rnd() < 0.3 * fade / over ? 1 : 0 });
+      const ws = T0 - w * 7 * DAY - ((new Date(T0).getUTCDay() + 6) % 7) * DAY, age = weeks - w;
+      const fade = shape < 0.55 ? Math.max(0.25, 1 - age / (weeks * 1.4)) : shape < 0.85 ? 0.8 + 0.1 * Math.sin(age) : Math.max(0.35, 1 - age / (weeks * 1.2)) + (w <= 5 ? 0.12 * (6 - w) : 0);
+      // E-mail contacts on the portal are exactly the Portal A enquiries of that week
+      const contacts = mine.filter(l => l.source === 'PORTAL_A' && l.ms >= ws && l.ms < ws + 7 * DAY).length;
+      weekly.push({ property_id: id, week_start: iso(ws), views: Math.round(base * fade * (0.85 + rnd() * 0.3) / over) + 6 * contacts, favourites: Math.round(rnd() * 5 * fade), email_contacts: contacts });
     }
   }
   properties.push(p);
@@ -199,8 +224,11 @@ const closings = [];
 for (const t of TOWNS) for (const [district] of t.districts) {
   const n = 2 + Math.floor(rnd() * 14);
   for (let i = 0; i < n; i++) {
-    // Overpriced listings close further below their last asking price
-    const lp = Math.round((180 + rnd() * 600)) * 1000, over = rnd() < 0.3 ? rnd() * 0.12 : 0;
+    // Prices of the district's own homes (type, size and price level); overpriced listings close further below their last asking price
+    const factor = t.districts.find(d => d[0] === district)[1], type = pick(['flat', 'flat', 'flat', 'house', 'country']);
+    const area = Math.round(AREA[type][0] + rnd() * (AREA[type][1] - AREA[type][0]));
+    const fairUnit = BASE[type] * factor * Math.pow(area / ({ flat: 95, house: 240, country: 330 }[type]), -0.16);
+    const over = rnd() < 0.3 ? rnd() * 0.12 : 0, lp = Math.round(fairUnit * area * (1.03 + over) * (1 + gauss() * 0.05) / 1000) * 1000;
     closings.push({ town: t.town, district, listing_price: lp, deed_price: Math.round(lp * (1 - 0.02 - over - rnd() * 0.05) / 1000) * 1000 });
   }
 }

@@ -14,8 +14,9 @@ var CONFIG_OVERRIDES = {
   QUEUE_SHEET_ID: 'spreadsheet-id-of-the-outbox',
   REPORTS_FOLDER_ID: 'drive-folder-id',
 
-  N8N_WEBHOOK_URL: 'https://your-n8n.example/webhook/property-reports',
-  N8N_WEBHOOK_TOKEN: 'a-long-random-string',
+  N8N_WEBHOOK_URL: 'https://your-n8n.example/webhook/property-reports',   // https only
+  // Secrets: better in Script Properties (N8N_WEBHOOK_TOKEN, EDIT_KEY), which take precedence over this file
+  N8N_WEBHOOK_TOKEN: '',
 
   // Only these domains may receive a report they requested through the form; anyone else's request goes to the listing agent.
   ALLOWED_REQUESTER_DOMAINS: ['your-agency.example'],
@@ -31,5 +32,12 @@ var CONFIG_OVERRIDES = {
   TEST_EMAIL: 'you@your-agency.example',
   TEST_MAX_PROPERTIES: 3,
 
-  EDIT_KEY: 'choose-one'
+  TIMEZONE: 'Europe/Madrid',
+  MAX_FORM_REPORTS_PER_DAY: 60,
+  MAX_FORM_REPORTS_PER_REQUESTER: 15,
+  DELETE_PERMANENTLY: false,  // true: old day folders are deleted for good (enable the Drive advanced service); false: Drive bin (~30 days)
+  OUTBOX_KEEP_DAYS: 30,       // sent e-mails older than this keep only their audit columns in the outbox
+  BQ_MAX_BYTES_BILLED: '20000000000',
+
+  EDIT_KEY: ''                // cosmetic: keeps owners from editing by accident; set it in Script Properties
 };

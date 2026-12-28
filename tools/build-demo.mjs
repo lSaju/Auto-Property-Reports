@@ -16,9 +16,12 @@ rmSync(join(OUT, 'reports'), { recursive: true, force: true });
 mkdirSync(join(OUT, 'reports'), { recursive: true });
 
 // Snapshot of the form before the run, to show the status change
-const ctx = loadGas();
+// The demo's listing URLs are fictitious: no "View" links that lead nowhere
+const ctx = loadGas({ config: { LISTING_LINKS: false } });
 const before = tabObjects(ctx, 'sheet-requests', 'Requests');
 runDaily(ctx);
+// The execution log of the run itself (what follows only reads data for the gallery)
+const LOG = ctx.LOG_LINES_.slice();
 const after = tabObjects(ctx, 'sheet-requests', 'Requests');
 const outbox = tabObjects(ctx, 'sheet-outbox', 'Outbox');
 const runLog = tabObjects(ctx, 'sheet-outbox', 'Run log');
@@ -30,7 +33,7 @@ const idx = ctx.indexData_(ctx.loadDailyData_());
 const reports = outbox.map((r, i) => {
   const m = ctx.buildReportModel_(r.property_id, idx, { lang: r.lang });
   const tier = m.price.published ? ctx.PRICE_TIERS[m.price.tier - 1].label.en : 'Price withheld (low reliability)';
-  const dev = m.price.published ? (m.price.deviation >= 0 ? '+' : '−') + Math.abs(100 * m.price.deviation).toFixed(1) + ' % vs market' : 'not enough comparable homes';
+  const dev = m.price.published ? ctx.signOf_(m.price.deviation) + Math.abs(100 * m.price.deviation).toFixed(1) + '% vs market' : 'not enough comparable homes';
   return { ...r, i, m, tier, dev, color: m.price.published ? ctx.PRICE_TIERS[m.price.tier - 1].color : '#9aa0a5',
     rec: m.texts.en.recommendation, why: r.kind === 'sweep' ? `Sent automatically: ${m.leads.daysSinceLast} days without enquiries` : 'Requested by the agent through the form' };
 });
@@ -64,10 +67,16 @@ const html = `<!DOCTYPE html>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%2317324a'/%3E%3Cpath d='M9 24c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0' fill='none' stroke='%23d9c6a5' stroke-width='2'/%3E%3Cpath d='M9 18c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
 <title>Brisa Homes · Automated market reports · Demo</title>
 <meta name="description" content="Interactive demo of an automated market-report system for a real-estate agency: open a sample owner report, the e-mails agents receive and the daily run that produces them. Fictitious data.">
+<meta property="og:type" content="website"><meta property="og:title" content="Automated market reports for a real-estate agency · Demo">
+<meta property="og:description" content="Owner-ready market reports produced every morning from the agency's own data: price against similar homes, buyer interest, visibility and next steps. Fictitious data.">
+<meta property="og:url" content="https://lsaju.github.io/Auto-Property-Reports/demo/"><meta property="og:image" content="https://lsaju.github.io/Auto-Property-Reports/assets/screenshots/02-report-overview.png">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://lsaju.github.io/Auto-Property-Reports/assets/screenshots/02-report-overview.png">
 <style>
-:root{--ink:#1b232a;--navy:#17324a;--navy-soft:#e8edf2;--brass:#a07a45;--brass-soft:#e9dcc6;--brass-bg:#f7f1e7;--paper:#f3f0ea;--tile:#faf8f4;--muted:#5f676e;--faint:#9aa0a5;--line:#e2dcd2;--line-soft:#eee9e1;--r:6px;
+:root{--ink:#1b232a;--navy:#17324a;--navy-soft:#e8edf2;--brass:#a07a45;--brass-soft:#e9dcc6;--brass-bg:#f7f1e7;--paper:#f3f0ea;--tile:#faf8f4;--muted:#5f676e;--faint:#6b7177;--brass-ink:#7f5f33;--line:#e2dcd2;--line-soft:#eee9e1;--r:6px;
   --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;--sans:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+.skip{position:absolute;left:-9999px;top:8px;background:#fff;color:var(--navy);padding:8px 14px;border-radius:3px;z-index:10}.skip:focus{left:12px}
 body{margin:0;font:15px/1.6 var(--sans);color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
 a{color:var(--navy)}
 .top{background:var(--navy);color:#fff}
@@ -82,7 +91,7 @@ nav a:hover{background:rgba(255,255,255,.1)}
 .demo-note .in{max-width:1160px;margin:0 auto;padding:9px 28px}
 main{max-width:1160px;margin:0 auto;padding:30px 28px 60px}
 .hero{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:38px 40px;display:grid;grid-template-columns:1.25fr 1fr;gap:40px;align-items:center}
-.eyebrow{font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--brass);margin:0 0 10px}
+.eyebrow{font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--brass-ink);margin:0 0 10px}
 h1{font-family:var(--serif);font-weight:400;font-size:38px;line-height:1.15;margin:0 0 14px}
 .hero p{color:var(--muted);margin:0 0 12px;font-size:15.5px}
 .facts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -97,9 +106,9 @@ a.card:hover{border-color:var(--brass);box-shadow:0 6px 18px rgba(27,35,42,.07)}
 .card .step{width:30px;height:30px;border-radius:50%;background:var(--navy);color:#fff;font-family:var(--serif);display:flex;align-items:center;justify-content:center;margin-bottom:14px}
 .card h3{font-family:var(--serif);font-weight:400;font-size:20px;margin:0 0 6px}
 .card p{color:var(--muted);font-size:14px;margin:0 0 14px;flex:1}
-.card .go{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--brass);font-weight:600}
-.card .who{font-size:12px;color:var(--faint);margin-top:6px}
-.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
+.card .go{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--brass-ink);font-weight:600}
+.card .who{font-size:12px;color:var(--muted);margin-top:6px}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:16px}
 .rep{background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column}
 .rep .head{background:var(--navy);color:#fff;padding:16px 20px}
 .rep .head .id{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--brass-soft)}
@@ -129,7 +138,7 @@ a.card:hover{border-color:var(--brass);box-shadow:0 6px 18px rgba(27,35,42,.07)}
 iframe{width:100%;height:720px;border:0;display:block}
 .flow{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}
 .flow div{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:16px}
-.flow .n{width:26px;height:26px;border-radius:50%;background:var(--brass-bg);border:1px solid var(--brass-soft);color:var(--brass);font-family:var(--serif);display:flex;align-items:center;justify-content:center;font-size:13px}
+.flow .n{width:26px;height:26px;border-radius:50%;background:var(--brass-bg);border:1px solid var(--brass-soft);color:var(--brass-ink);font-family:var(--serif);display:flex;align-items:center;justify-content:center;font-size:13px}
 .flow b{display:block;font-family:var(--serif);font-weight:400;font-size:17px;margin:8px 0 4px}
 .flow span{font-size:13px;color:var(--muted);line-height:1.5;display:block}
 .tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:0 0 18px}
@@ -142,7 +151,9 @@ td{padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top
 tbody tr:nth-child(even) td{background:#fcfbf9}
 .num{text-align:right}
 .st{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}.st i{width:8px;height:8px;border-radius:50%}
-.arrow{color:var(--faint);padding:0 8px}
+.arrow{color:var(--muted);padding:0 8px}
+.tbl.log td{white-space:nowrap}
+.list button:focus-visible,.btn:focus-visible,a:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
 h3.mini{font-family:var(--serif);font-weight:400;font-size:19px;margin:26px 0 4px}
 p.mini{color:var(--muted);font-size:13.5px;margin:0 0 12px}
 pre{margin:0;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;font:12px/1.7 Consolas,"SFMono-Regular",Menlo,monospace;overflow:auto}
@@ -153,9 +164,10 @@ pre{margin:0;background:#fff;border:1px solid var(--line);border-radius:var(--r)
 footer{max-width:1160px;margin:0 auto;padding:0 28px 40px;display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
 @media(max-width:900px){.hero,.start,.mailbox,.map{grid-template-columns:1fr}.flow,.tiles{grid-template-columns:1fr 1fr}.list{border-right:0;border-bottom:1px solid var(--line)}.top .in{flex-wrap:wrap}}
 </style></head><body>
+<a class="skip" href="#start">Skip to the demo</a>
 <header class="top"><div class="in"><div class="brand">${LOGO}<div class="wm">Brisa<small>Homes</small></div></div>
 <nav aria-label="Sections"><a href="#start">Start here</a><a href="#reports">Reports</a><a href="#emails">E-mails</a><a href="#run">Daily run</a><a href="#code">Code</a></nav></div></header>
-<div class="demo-note"><div class="in"><b>Demo with fictitious data.</b> Brisa Homes, its people, addresses and figures are invented. Everything on this page was produced by running the real code of this repository.</div></div>
+<div class="demo-note"><div class="in"><b>Demo with fictitious data.</b> Brisa Homes, its people, addresses and figures are invented. Everything on this page was produced by running the real code of this repository. <a href="${GH}blob/main/README.es.md" hreflang="es" lang="es">Leer en español</a></div></div>
 <main>
 
 <section class="hero" aria-labelledby="what">
@@ -173,26 +185,26 @@ footer{max-width:1160px;margin:0 auto;padding:0 28px 40px;display:flex;justify-c
 <h2 id="start">Start here</h2><p class="sub">Three things to look at, in order. Each takes about a minute.</p>
 <div class="start">
   <a class="card" href="reports/${esc(featured.file_name)}" target="_blank"><div class="step">1</div><h3>Read a report as the owner sees it</h3>
-    <p>A flat priced well above the market. Start with “At a glance”, then section 5, “What would happen at other prices?”. Move the price simulator, and click a home on the map to leave it out and see the market price recalculate.</p><span class="go">Open sample report →</span><span class="who">Best for everyone</span></a>
+    <p>A flat priced well above the market. Start with “At a glance”, then section 5, “What would happen at other prices?”. Move the price simulator, and click a home on the map to leave it out and see the market price recalculate. Agents can adjust the wording first: add <code>#edit</code> to the address (demo key: <code>change-me</code>).</p><span class="go">Open sample report →</span><span class="who">Best for everyone</span></a>
   <a class="card" href="#emails"><div class="step">2</div><h3>See the e-mail the agent receives</h3>
     <p>Each report arrives by e-mail with the key figures and the report attached. Some are requested by agents; others are sent automatically when a listing stalls.</p><span class="go">View e-mails ↓</span><span class="who">Best for business readers</span></a>
   <a class="card" href="#run"><div class="step">3</div><h3>See how the daily run works</h3>
     <p>The request form before and after, the outbox read by the mailer, the run log with its cost, and the execution log.</p><span class="go">View the daily run ↓</span><span class="who">Best for technical readers</span></a>
 </div>
 
-<h2 id="reports">All reports from this run</h2><p class="sub">${reports.length} of the ${idx.raw.properties.length} properties in the portfolio needed a report today, each in a different situation. Open any of them; they also work offline and print to PDF.</p>
+<h2 id="reports">All reports from this run</h2><p class="sub">Today ${reports.length} of the ${idx.raw.properties.length} properties in the portfolio got a report: ${run.form_jobs ?? 0} requested by agents and ${run.sweep_jobs ?? 0} sent automatically because the listing had stalled. Open any of them; they also work offline and print to PDF.</p>
 <div class="gallery">${reports.map(r => `<article class="rep"><div class="head"><div class="id">${esc(r.property_id)} · ${esc(r.lang.toUpperCase())}</div><div class="addr">${esc(r.m.property.address)}</div><div class="loc">${esc(r.m.property.district)}, ${esc(r.m.property.town)} · ${esc(r.m.property.area)} m²</div></div>
 <div class="body"><div class="tier"><i style="background:${r.color}"></i>${esc(r.tier)}</div><div class="dev">${esc(r.dev)}</div><p class="rec">${esc(r.rec)}</p><div class="why">${esc(r.why)}</div></div>
 <div class="foot"><a class="btn primary" href="reports/${esc(r.file_name)}" target="_blank">Open report</a><button class="btn" data-mail="${r.i}">See e-mail</button></div></article>`).join('')}</div>
 
 <h2 id="emails">E-mails sent to agents</h2><p class="sub">One e-mail per report, written by Apps Script into an outbox and sent by n8n through Gmail. Select one to preview it.</p>
-<div class="mailbox"><div class="list">${outbox.map((r, i) => `<button data-i="${i}" class="${i ? '' : 'on'}"><div class="k">${r.kind === 'sweep' ? 'Automatic · no enquiries' : 'Requested by agent'} · ${esc(r.lang.toUpperCase())}</div><div class="s">${esc(r.subject)}</div><div class="t">To ${esc(r.to)}</div></button>`).join('')}</div>
+<div class="mailbox"><div class="list" role="group" aria-label="E-mails">${outbox.map((r, i) => `<button data-i="${i}" class="${i ? '' : 'on'}"${i ? '' : ' aria-current="true"'}><div class="k">${r.kind === 'sweep' ? 'Automatic · no enquiries' : 'Requested by agent'} · ${esc(r.lang.toUpperCase())}</div><div class="s">${esc(r.subject)}</div><div class="t">To ${esc(r.to)}</div></button>`).join('')}</div>
 <div class="viewer"><div class="hdrs" id="hdr"></div><iframe id="mail" title="E-mail preview" sandbox></iframe></div></div>
 
-<h2 id="run">The daily run</h2><p class="sub">What happens at 9:00 every morning, and what it leaves behind.</p>
+<h2 id="run">The daily run</h2><p class="sub">What happens every morning between 9 and 10 (office time), and what it leaves behind.</p>
 <div class="flow">
   <div><span class="n">1</span><b>Choose</b><span>Agent requests from the form, plus listings reaching day 20, 31, 61… without enquiries.</span></div>
-  <div><span class="n">2</span><b>Load data</b><span>One warehouse load a day: portfolio, enquiries, portal statistics, market listings, sales.</span></div>
+  <div><span class="n">2</span><b>Load data</b><span>One warehouse load a day (six queries): portfolio, enquiries, portal statistics, market listings, sales.</span></div>
   <div><span class="n">3</span><b>Compare</b><span>Similar homes found and weighted; duplicates across portals merged; reliability measured.</span></div>
   <div><span class="n">4</span><b>Write</b><span>One interactive report per property, in the agent’s language, saved to a dated folder.</span></div>
   <div><span class="n">5</span><b>Deliver</b><span>E-mail queued; n8n sends it, marks it sent and closes the request.</span></div>
@@ -209,10 +221,10 @@ ${table(after.map((r, i) => ({ ...r, Status: badge(before[i].Status) + (before[i
   ['Timestamp', 'Agent email', 'Property ID', 'Language', 'Reason', 'Status'], { Status: v => v })}
 <h3 class="mini">Outbox</h3><p class="mini">The sheet the mailer reads. Status changes to SENT once delivered.</p>
 ${table(outbox, ['kind', 'property_id', 'lang', 'to', 'cc', 'subject', 'price_published', 'status'], { status: badge })}
-<h3 class="mini">Run log</h3><p class="mini">One row per daily run, including the warehouse data processed and its cost.</p>
-${table(runLog, Object.keys(run), {}, ['form_jobs', 'sweep_jobs', 'reports', 'errors', 'price_not_published', 'batches', 'bq_bytes', 'bq_cost_usd'])}
+<h3 class="mini">Run log</h3><p class="mini">One row per daily run, in office time, including the warehouse data processed and its cost. The demo reads sample data, so it processes 0 bytes; a real portfolio of a few hundred listings processes a few GB a day, well under a cent at on-demand prices.</p>
+${table(runLog, Object.keys(run), {}, ['form_jobs', 'sweep_jobs', 'reports', 'errors', 'price_not_published', 'batches', 'bq_bytes', 'bq_cost_usd']).replace('<div class="tbl">', '<div class="tbl log">')}
 <h3 class="mini">Execution log</h3><p class="mini">What Apps Script writes to its log during the run.</p>
-<pre>${esc(ctx.LOG_LINES_.join('\n'))}</pre>
+<pre>${esc(LOG.join('\n'))}</pre>
 
 <h2 id="code">Where things are in the code</h2><p class="sub">For technical reviewers and AI assistants. A plain-text map is also in <a href="${GH}blob/main/llms.txt">llms.txt</a>.</p>
 <div class="map">${REPO.map(([name, href, what]) => `<a href="${href}"><code>${esc(name)}</code><span>${esc(what)}</span></a>`).join('')}</div>
@@ -223,9 +235,11 @@ const MAILS = ${JSON.stringify(outbox.map(r => ({ html: r.body_html, to: r.to, c
 const e = s => String(s || '—').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function show(i){const m=MAILS[i];document.getElementById('mail').srcdoc='<body style="margin:0">'+m.html+'</body>';
   document.getElementById('hdr').innerHTML='<div><b>To</b>'+e(m.to)+'</div><div><b>Cc</b>'+e(m.cc)+'</div><div><b>Subject</b>'+e(m.subject)+'</div><div><b>Attachment</b>'+e(m.file)+'</div>';
-  document.querySelectorAll('.list button').forEach(b=>b.classList.toggle('on',+b.dataset.i===i));}
+  document.querySelectorAll('.list button').forEach(b=>{const on=+b.dataset.i===i;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');});}
 document.querySelector('.list').addEventListener('click',ev=>{const b=ev.target.closest('button');if(b)show(+b.dataset.i);});
-document.querySelectorAll('[data-mail]').forEach(b=>b.addEventListener('click',()=>{show(+b.dataset.mail);document.getElementById('emails').scrollIntoView();}));
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+document.querySelectorAll('[data-mail]').forEach(b=>b.addEventListener('click',()=>{const i=+b.dataset.mail;show(i);document.getElementById('emails').scrollIntoView({behavior:still?'auto':'smooth'});
+  const sel=document.querySelector('.list button[data-i="'+i+'"]');if(sel){sel.focus({preventScroll:true});sel.scrollIntoView({block:'nearest'});}}));
 show(0);
 </script></body></html>`;
 // Content-Security-Policy: only the page's own inline script (by hash) may run; nothing is loaded from elsewhere
