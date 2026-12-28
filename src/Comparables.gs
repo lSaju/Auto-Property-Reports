@@ -32,6 +32,11 @@ var ENGINE = {
   // Hard limit on top of the statistical one: a home asking 35 % more (or 26 % less) per m² than the typical one around
   // is a different product (new build, luxury finish, ruin) or a typo, and an appraiser would set it aside too.
   MAX_LOG_DEV: 0.30,
+  // No single home may carry more than this share of the total weight: unticking one comparable must not move the price much
+  MAX_WEIGHT_SHARE: 0.15,
+  // Condition adjustment, as an appraiser's grid: a home to renovate asks about 15 % less per m² than one in good condition,
+  // a new one about 10 % more. Each comparable is brought to the subject's condition before the median is taken.
+  CONDITION_FACTOR: { 'new': 1.10, good: 1, renovate: 0.85 },
   AREA_LIMIT_PUBLISH: 500, AREA_LIMIT_HOUSE: 300,
   // Duplicate detection in the market feed
   MERGE_DIST_M: 40, MERGE_AREA_TOL: 0.03, MERGE_OVERLAP_DAYS: 15, MERGE_SAME_PRICE_DIST_M: 150,
@@ -137,7 +142,8 @@ function mergeDuplicates_(recs) {
       out.push(r);
     });
   });
-  if (merged && typeof log_ === 'function') log_('INFO  Market feed: ' + merged + ' duplicate listings merged');
+  var subj = recs.length ? recs[0].forSubject : '';
+  if (merged && typeof log_ === 'function') log_('INFO  Market feed' + (subj && subj !== 'undefined' ? ' around ' + subj : '') + ': ' + merged + ' duplicate listings merged');
   return out;
 }
 
@@ -266,7 +272,11 @@ function effectiveElasticity_(beta, subjectArea, sampleArea) {
   return { beta: Math.max(b, ENGINE.ELASTICITY_FLOOR), ratio: ratio };
 }
 
-function adjustedUnitPrice_(c, subjectArea, beta) { return c.unitPrice * Math.pow(subjectArea / Math.max(c.area, 1), beta); }
+function conditionFactor_(cond) { var f = ENGINE.CONDITION_FACTOR[String(cond || '').toLowerCase()]; return isNum_(f) ? f : 1; }
+/** €/m² of a comparable brought to the subject's size (elasticity) and condition. */
+function adjustedUnitPrice_(c, subjectArea, beta, subjectCond) {
+  return c.unitPrice * Math.pow(subjectArea / Math.max(c.area, 1), beta) * conditionFactor_(subjectCond || 'good') / conditionFactor_(c.condition || 'good');
+}
 
 function referencePrice_(subject, cands, w) {
   if (w.filter(function (x) { return x > 0; }).length < ENGINE.MIN_COMPARABLES) return null;
@@ -276,7 +286,7 @@ function referencePrice_(subject, cands, w) {
   var sampleArea = median_(cands.filter(function (c, i) { return w[i] > 0.1; }).map(function (c) { return c.area; }));
   if (!isNum_(sampleArea) || sampleArea <= 0) sampleArea = median_(cands.map(function (c) { return c.area; }));
   var eff = effectiveElasticity_(el.beta, area, sampleArea);
-  var adj = cands.map(function (c) { return adjustedUnitPrice_(c, area, eff.beta); });
+  var adj = cands.map(function (c) { return adjustedUnitPrice_(c, area, eff.beta, subject.condition); });
   var q = weightedQuantiles_(adj, w, [0.25, 0.5, 0.75]);
   if (!isNum_(q[1]) || q[1] <= 0) return null;
   return { m2Median: q[1], m2P25: q[0], m2P75: q[2], total: q[1] * area,
@@ -325,16 +335,18 @@ function analyseProperty_(subject, candidates) {
   var w = dropOutliers_(cands, res.weights);
   if (positive(w) < ENGINE.MIN_COMPARABLES) return { ok: false, reason: 'small_after_outliers' };
 
+  w = capWeights_(w, ENGINE.MAX_WEIGHT_SHARE);
   var ref = referencePrice_(subject, cands, w);
   if (!ref) return { ok: false, reason: 'no_reference' };
   // Second look with the market price known: a comparable whose size-adjusted €/m² is outside the hard band around it
-  // is set aside and the market price is computed again without it (once: the band is wide, it does not cascade).
-  var w2 = w.map(function (x, k) {
-    return x > 0 && Math.abs(Math.log(adjustedUnitPrice_(cands[k], area, ref.elasticity) / ref.m2Median)) > ENGINE.MAX_LOG_DEV ? 0 : x;
-  });
-  if (positive(w2) < positive(w)) {
+  // is set aside and the market price is computed again without it, until nothing else falls out (at most 5 rounds).
+  for (var pass = 0; pass < 5; pass++) {
+    var w2 = w.map(function (x, k) {
+      return x > 0 && Math.abs(Math.log(adjustedUnitPrice_(cands[k], area, ref.elasticity, subject.condition) / ref.m2Median)) > ENGINE.MAX_LOG_DEV ? 0 : x;
+    });
+    if (positive(w2) === positive(w)) break;
     if (positive(w2) < ENGINE.MIN_COMPARABLES) return { ok: false, reason: 'small_after_outliers' };
-    w = w2; ref = referencePrice_(subject, cands, w);
+    w = capWeights_(w2, ENGINE.MAX_WEIGHT_SHARE); ref = referencePrice_(subject, cands, w);
     if (!ref) return { ok: false, reason: 'no_reference' };
   }
   var conf = confidence_(subject, cands, w, ref);
@@ -345,17 +357,37 @@ function analyseProperty_(subject, candidates) {
     conf.publish = conf.level !== 'low';
   }
   var sample = cands.map(function (c, k) {
-    var o = copy_(c); o.weight = w[k]; o.adjustedUnitPrice = adjustedUnitPrice_(c, area, ref.elasticity); return o;
+    var o = copy_(c); o.weight = w[k]; o.adjustedUnitPrice = adjustedUnitPrice_(c, area, ref.elasticity, subject.condition); return o;
   });
   return { ok: true, reference: ref, confidence: conf, nCandidates: cands.length,
            scaleM: Math.round(res.scale), threshold: threshold, sample: sample };
 }
 
-/** Summary of the weighted sample for the comparables section. */
+/**
+ * Caps each weight at a share of the total (water-filling: the capped ones are fixed, the rest re-checked against the
+ * new total). Needs more than 1/share positive weights; with fewer it returns the weights unchanged.
+ */
+function capWeights_(w, share) {
+  var pos = w.filter(function (x) { return x > 0; }).length;
+  if (!(share > 0) || pos * share <= 1) return w.slice();
+  var out = w.slice(), capped = out.map(function () { return false; });
+  for (var it = 0; it < 50; it++) {
+    var fixedN = capped.filter(Boolean).length, free = 0;
+    out.forEach(function (x, i) { if (!capped[i]) free += x; });
+    // total T solves: T = free + fixedN * share * T
+    var T = free / (1 - fixedN * share), cap = share * T, changed = false;
+    out.forEach(function (x, i) { if (!capped[i] && x > cap + 1e-12) { capped[i] = true; changed = true; } });
+    if (!changed) { out = out.map(function (x, i) { return capped[i] ? cap : x; }); break; }
+  }
+  return out;
+}
+
+/** Summary of the weighted sample for the comparables section. Time on the market: withdrawn homes only (finished listings). */
 function comparableStats_(sample) {
   var d = sample.filter(function (c) { return c.weight > 0; });
   var active = d.filter(function (c) { return c.active; }).length;
   var dup = Math.max(sum_(d.map(function (c) { return c.listings; })) - d.length, 0);
-  var dom = median_(d.map(function (c) { return c.daysOnMarket; }));
-  return { n: d.length, active: active, withdrawn: d.length - active, duplicates: dup, medianDays: isNum_(dom) ? Math.round(dom) : null };
+  var gone = d.filter(function (c) { return !c.active && isNum_(c.daysOnMarket) && c.daysOnMarket > 0; });
+  var dom = gone.length >= 3 ? median_(gone.map(function (c) { return c.daysOnMarket; })) : NaN;
+  return { n: d.length, active: active, withdrawn: d.length - active, duplicates: dup, medianDays: isNum_(dom) ? Math.round(dom) : null, daysN: gone.length };
 }
