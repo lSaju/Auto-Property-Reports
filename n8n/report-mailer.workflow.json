@@ -3,9 +3,9 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Report mailer\nApps Script writes one row per e-mail in the **Outbox** sheet and calls the webhook when a batch is ready.\nThis workflow sends each row with Gmail (report attached from Drive), marks it SENT and closes the request in the form sheet.\n\nThe hourly schedule is a safety net: if the webhook call fails, pending rows go out within the hour.\nEach row is claimed (status SENDING) before it is sent, so the webhook run and the hourly run never send the same e-mail twice; a failed download or send marks the row ERROR and the loop goes on with the next one.\nThe webhook requires the X-Webhook-Token header (Header Auth credential) with the same value as N8N_WEBHOOK_TOKEN in Apps Script.\n\nConnect your own Google credentials and replace the `REPLACE_WITH_...` IDs.",
+        "content": "## Report mailer\nApps Script writes one row per e-mail in the **Outbox** sheet and calls the webhook when a batch is ready.\nThis workflow sends each row with Gmail (report attached from Drive), marks it SENT and closes the request in the form sheet.\n\nThe hourly schedule is a safety net: if the webhook call fails, pending rows go out within the hour.\nBefore sending, each row is checked (recipients only in ALLOWED_DOMAINS, a report file name as Apps Script writes it), then claimed: status SENDING and claimed_by = this execution id. The row is read again and only sent if the claim is still ours, so the webhook run and the hourly run never send the same e-mail twice. A failed check, download or send marks the row ERROR and the loop goes on.\nThe webhook requires the X-Webhook-Token header: create a Header Auth credential (name X-Webhook-Token, value = N8N_WEBHOOK_TOKEN in Apps Script) and select it in the webhook node.\nGive the Google Drive credential access to the reports folder only (a shared folder for a dedicated account), not the whole Drive.\n\nConnect your own Google credentials and replace the `REPLACE_WITH_...` IDs and ALLOWED_DOMAINS.",
         "width": 520,
-        "height": 300
+        "height": 380
       },
       "id": "00000000-0000-4000-8000-000000000002",
       "name": "Note 1",
@@ -31,7 +31,13 @@
       "position": [
         0,
         0
-      ]
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Report webhook token (X-Webhook-Token)"
+        }
+      }
     },
     {
       "parameters": {
@@ -146,7 +152,7 @@
       "type": "n8n-nodes-base.googleDrive",
       "typeVersion": 3,
       "position": [
-        960,
+        1540,
         180
       ],
       "onError": "continueErrorOutput"
@@ -174,7 +180,7 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        1200,
+        1760,
         180
       ],
       "onError": "continueErrorOutput"
@@ -210,7 +216,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1440,
+        1980,
         100
       ]
     },
@@ -240,7 +246,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1680,
+        2200,
         100
       ]
     },
@@ -274,7 +280,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1920,
+        2420,
         40
       ]
     },
@@ -299,7 +305,7 @@
           "value": {
             "file_id": "={{ $('One at a time').item.json.file_id }}",
             "status": "ERROR",
-            "error": "={{ $json.error?.message || $json.error || 'Gmail or Drive error' }}"
+            "error": "={{ $('Check row').item.json.invalid || $json.error?.message || $json.error || 'Gmail or Drive error' }}"
           }
         },
         "options": {}
@@ -309,7 +315,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1440,
+        1980,
         300
       ]
     },
@@ -333,7 +339,8 @@
           ],
           "value": {
             "file_id": "={{ $json.file_id }}",
-            "status": "SENDING"
+            "status": "SENDING",
+            "claimed_by": "={{ $execution.id }}"
           }
         },
         "options": {}
@@ -342,16 +349,129 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        950,
+        1180,
         20
       ],
       "id": "claim-sending-row"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Last line of defence before Gmail: every recipient in an allowed domain, and a file name as Apps Script writes it.\nconst ALLOWED_DOMAINS = ['brisahomes.example'];   // REPLACE_WITH your company domain(s)\nconst r = $json, bad = [];\nconst emails = [r.to, r.cc, r.bcc].join(',').split(',').map(s => s.trim()).filter(Boolean);\nfor (const e of emails) { const m = /^[^\\s@<>\"]+@([a-z0-9.-]+)$/i.exec(e); if (!m || !ALLOWED_DOMAINS.includes(m[1].toLowerCase())) bad.push('recipient ' + e); }\nif (!/^[A-Za-z0-9-]+_\\d{4}-\\d{2}-\\d{2}_[a-z]{2}\\.html$/.test(String(r.file_name || ''))) bad.push('file name');\nreturn { json: { ...r, invalid: bad.length ? 'Blocked by the mailer check: ' + bad.join(', ') : '' } };"
+      },
+      "id": "00000000-0000-4000-8000-000000000020",
+      "name": "Check row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.invalid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000021",
+      "name": "Row valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1060,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_OUTBOX_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Outbox"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "file_id",
+              "lookupValue": "={{ $('One at a time').item.json.file_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000022",
+      "name": "Read the row again",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1300,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ String($json.claimed_by) }}",
+              "rightValue": "={{ String($execution.id) }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "SENDING",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000023",
+      "name": "Still ours?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1420,
+        20
+      ]
     }
   ],
   "pinData": {},
   "settings": {
     "executionOrder": "v1",
-    "timezone": "Europe/Paris",
+    "timezone": "Europe/Madrid",
     "saveDataErrorExecution": "all"
   },
   "active": false,
@@ -406,7 +526,7 @@
         [],
         [
           {
-            "node": "Claim row (SENDING)",
+            "node": "Check row",
             "type": "main",
             "index": 0
           }
@@ -504,7 +624,65 @@
       "main": [
         [
           {
+            "node": "Read the row again",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check row": {
+      "main": [
+        [
+          {
+            "node": "Row valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row valid?": {
+      "main": [
+        [
+          {
+            "node": "Claim row (SENDING)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark ERROR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the row again": {
+      "main": [
+        [
+          {
+            "node": "Still ours?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still ours?": {
+      "main": [
+        [
+          {
             "node": "Download report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One at a time",
             "type": "main",
             "index": 0
           }

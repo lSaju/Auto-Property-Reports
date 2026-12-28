@@ -3,9 +3,9 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Weekly portal positioning import\nEvery week the main portal provides a positioning export: for each of our listings, how many agencies advertise the same home and in which position ours appears.\n\nThis workflow takes the file from a form upload, normalises it, matches it to our portfolio, loads it into the warehouse table `portal_positioning` (read by the report, section 2) and returns a per-team summary.\n\nTemplate: connect your own credentials and replace the `REPLACE_WITH_...` values.\n\nThe form is protected with basic auth. CSV and XLSX exports are both accepted. Uploading the same week again replaces that week (no duplicate rows): with execution order v1 the delete, placed above the load on the canvas, runs first.",
+        "content": "## Weekly portal positioning import\nEvery week the main portal provides a positioning export: for each of our listings, how many agencies advertise the same home and in which position ours appears.\n\nThis workflow takes the file from a form upload, normalises it, matches it to our portfolio, loads it into the warehouse table `portal_positioning` (read by the report, section 2) and returns a per-team summary.\n\nTemplate: connect your own credentials and replace the `REPLACE_WITH_...` values.\n\nThe form is protected with basic auth. CSV and XLSX exports are both accepted. Uploading the same week again replaces that week (no duplicate rows): with execution order v1 the delete, placed above the load on the canvas, runs first.\n\nBigQuery note: rows inserted through the streaming API stay in the streaming buffer for up to ~90 minutes, and a DELETE cannot touch them meanwhile. Re-upload a corrected file for the same week after that window (the delete then removes the earlier load), or switch the load to a batch load job.",
         "width": 560,
-        "height": 320
+        "height": 420
       },
       "id": "00000000-0000-4000-8000-000000000102",
       "name": "Note 101",
@@ -257,7 +257,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Weekly summary per team: listings, how many are shown first, and the package mix.\nconst by = {};\nfor (const { json: r } of $input.all()) {\n  const t = by[r.team] ??= { team: r.team, listings: 0, first: 0, packages: {} };\n  t.listings++; if (r.rank === 0) t.first++; t.packages[r.package] = (t.packages[r.package] || 0) + 1;\n}\nconst rows = Object.values(by).sort((a, b) => a.team.localeCompare(b.team));\nconst css = 'font-family:Segoe UI,Roboto,sans-serif;color:#24323a';\nconst html = '<div style=\"' + css + '\"><h2 style=\"color:#0e7c86\">Weekly positioning</h2><table cellpadding=\"6\" style=\"border-collapse:collapse\">' +\n  '<tr style=\"background:#eef4f5\"><th align=\"left\">Team</th><th>Listings</th><th>Shown first</th><th align=\"left\">Packages</th></tr>' +\n  rows.map(r => '<tr><td>' + r.team + '</td><td align=\"right\">' + r.listings + '</td><td align=\"right\">' + Math.round(100 * r.first / r.listings) + '%</td><td>' +\n    Object.entries(r.packages).map(([k, v]) => k + ' ' + v).join(' · ') + '</td></tr>').join('') + '</table></div>';\nreturn [{ json: { html, teams: rows.length } }];"
+        "jsCode": "// Weekly summary per team: listings, how many are shown first, and the package mix.\nconst by = {};\nfor (const { json: r } of $input.all()) {\n  const t = by[r.team] ??= { team: r.team, listings: 0, first: 0, packages: {} };\n  t.listings++; if (r.rank === 0) t.first++; t.packages[r.package] = (t.packages[r.package] || 0) + 1;\n}\nconst rows = Object.values(by).sort((a, b) => a.team.localeCompare(b.team));\nconst esc = s => String(s == null ? '' : s).replace(/[&<>\"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst css = 'font-family:Segoe UI,Roboto,sans-serif;color:#24323a';\nconst html = '<div style=\"' + css + '\"><h2 style=\"color:#0e7c86\">Weekly positioning</h2><table cellpadding=\"6\" style=\"border-collapse:collapse\">' +\n  '<tr style=\"background:#eef4f5\"><th align=\"left\">Team</th><th>Listings</th><th>Shown first</th><th align=\"left\">Packages</th></tr>' +\n  rows.map(r => '<tr><td>' + esc(r.team) + '</td><td align=\"right\">' + r.listings + '</td><td align=\"right\">' + Math.round(100 * r.first / r.listings) + '%</td><td>' +\n    Object.entries(r.packages).map(([k, v]) => esc(k) + ' ' + v).join(' · ') + '</td></tr>').join('') + '</table></div>';\nreturn [{ json: { html, teams: rows.length } }];"
       },
       "id": "00000000-0000-4000-8000-000000000112",
       "name": "Summary per team",
@@ -340,7 +340,7 @@
   "pinData": {},
   "settings": {
     "executionOrder": "v1",
-    "timezone": "Europe/Paris"
+    "timezone": "Europe/Madrid"
   },
   "active": false,
   "tags": [],
