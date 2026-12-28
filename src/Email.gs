@@ -41,10 +41,12 @@ function buildEmail_(model, job) {
   // Look and feel: table layout with inline styles (Gmail, Outlook, Apple Mail and phones render it the same)
   var SERIF = "'Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif", SANS = "'Segoe UI',Helvetica,Arial,sans-serif";
   var INK = '#1b232a', MUTED = '#5a6168', LINE = '#e3ddd3', BRASS = '#7f5f33', words = String(c.COMPANY_NAME).split(' ');
-  var row = function (inner, pad) { return '<tr><td style="padding:' + (pad || '0 36px') + '">' + inner + '</td></tr>'; };
+  // class "px": the side padding shrinks on phones (media query in the <style> block; clients without it keep 36 px)
+  var row = function (inner, pad) { return '<tr><td class="px" style="padding:' + (pad || '0 36px') + '">' + inner + '</td></tr>'; };
   var label = function (txt) { return '<div style="font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:' + BRASS + ';font-weight:600;margin:0 0 8px">' + esc_(txt) + '</div>'; };
+  // Two by two: four figures side by side do not fit a phone screen
   var kpi = function (l, v, sub, first) {
-    return '<td width="25%" style="padding:14px 10px 14px ' + (first ? '0' : '14px') + ';' + (first ? '' : 'border-left:1px solid ' + LINE + ';') + 'vertical-align:top">' +
+    return '<td width="50%" style="padding:14px 10px 14px ' + (first ? '0' : '14px') + ';' + (first ? '' : 'border-left:1px solid ' + LINE + ';') + 'vertical-align:top">' +
       '<div style="font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:' + MUTED + '">' + esc_(l) + '</div>' +
       '<div style="font-family:' + SERIF + ';font-size:20px;color:' + INK + ';margin-top:4px;white-space:nowrap">' + esc_(v) + '</div>' +
       (sub ? '<div style="font-size:11.5px;color:' + MUTED + ';margin-top:2px">' + esc_(sub) + '</div>' : '') + '</td>';
@@ -52,9 +54,11 @@ function buildEmail_(model, job) {
 
   // Key figures
   var L = model.leads, ago = L.daysSinceLast === null ? '' : L.daysSinceLast === 0 ? ui.agoToday : L.daysSinceLast === 1 ? ui.agoYesterday : fill_(ui.agoDays, { d: L.daysSinceLast });
-  var kpis = kpi(tr_(E.kpi.price, lang), eur(P.price), '', true) + kpi(tr_(E.kpi.unit, lang), fmtInt_(P.unit, lang), '') +
-    (Pr.published ? kpi(tr_(E.kpi.market, lang), fmtInt_(Pr.reference, lang), fill_(tr_(E.kpi.range, lang), { lo: fmtInt_(Pr.p25, lang), hi: fmtInt_(Pr.p75, lang) })) : '') +
-    kpi(tr_(E.kpi.leads, lang), fmtInt_(L.total, lang), L.total ? fill_(tr_(E.kpi.last, lang), { ago: ago }) : tr_(E.kpi.none, lang));
+  var cells = [kpi(tr_(E.kpi.price, lang), eur(P.price), '', true), kpi(tr_(E.kpi.unit, lang), fmtInt_(P.unit, lang), '')];
+  if (Pr.published) cells.push(kpi(tr_(E.kpi.market, lang), fmtInt_(Pr.reference, lang), fill_(tr_(E.kpi.range, lang), { lo: fmtInt_(Pr.p25, lang), hi: fmtInt_(Pr.p75, lang) }), true));
+  cells.push(kpi(tr_(E.kpi.leads, lang), fmtInt_(L.total, lang), L.total ? fill_(tr_(E.kpi.last, lang), { ago: ago }) : tr_(E.kpi.none, lang), cells.length % 2 === 0));
+  var kpis = '';
+  for (var ki = 0; ki < cells.length; ki += 2) kpis += '<tr' + (ki ? ' style="border-top:1px solid ' + LINE + '"' : '') + '>' + cells[ki] + (cells[ki + 1] || '<td width="50%"></td>') + '</tr>';
 
   // Diagnosis (and the proposed price when the review is worth it: from "above market" and at least a 3 % change)
   var diag;
@@ -64,7 +68,7 @@ function buildEmail_(model, job) {
     var radius = model.comparables.radiusM >= 1000 ? fmtPct_(model.comparables.radiusM / 1000, lang, 1) + ' km' : fmtInt_(model.comparables.radiusM, lang) + ' m';
     diag = label(tr_(E.diagnosisTitle, lang)) +
       '<div><span style="display:inline-block;padding:5px 12px;background:' + tier.color + ';color:' + (Pr.tier >= 4 && Pr.tier <= 5 ? INK : '#ffffff') + ';font-size:12.5px;font-weight:600;letter-spacing:.04em">' + esc_(tr_(tier.label, lang)) + '</span></div>' +
-      '<div style="font-size:12.5px;color:' + MUTED + ';margin:8px 0 10px">' + esc_(fill_(tr_(E.diagnosisMeta, lang), { sign: Pr.deviation >= 0 ? '+' : '−', pct: fmtPct_(100 * Pr.deviation, lang, 1),
+      '<div style="font-size:12.5px;color:' + MUTED + ';margin:8px 0 10px">' + esc_(fill_(tr_(E.diagnosisMeta, lang), { sign: signOf_(Pr.deviation), pct: fmtPct_(100 * Pr.deviation, lang, 1),
         n: model.comparables.stats.n, radius: radius, conf: tr_(REPORT_UI[lang]['conf_' + Pr.confidence], lang) })) + '</div>' +
       '<p style="margin:0;font-size:15px;line-height:1.65">' + esc_(X.price) + '</p>';
     if (propose) diag += '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px;border:1px solid ' + LINE + ';border-left:3px solid ' + BRASS + '"><tr><td style="padding:14px 18px">' +
@@ -102,29 +106,31 @@ function buildEmail_(model, job) {
   })), '24px 36px 0') : '';
 
   var html =
+    '<style>@media only screen and (max-width:520px){.px{padding-left:18px!important;padding-right:18px!important}}</style>' +
     '<div style="display:none;max-height:0;overflow:hidden;opacity:0">' + esc_(fill_(tr_(tier ? E.preheader[kind] : E.preheader.none, lang), { tier: tier ? tr_(tier.label, lang) : '', days: vars.days })) + '</div>' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f0ea"><tr><td align="center" style="padding:28px 12px">' +
     '<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;background:#ffffff;border:1px solid ' + LINE + ';font-family:' + SANS + ';color:' + INK + '">' +
-    (rc.original ? '<tr><td style="padding:10px 36px;background:#fbf7f0;border-bottom:1px solid ' + LINE + ';font-size:12px;color:' + MUTED + '">' +
+    (rc.original ? '<tr><td class="px" style="padding:10px 36px;background:#fbf7f0;border-bottom:1px solid ' + LINE + ';font-size:12px;color:' + MUTED + '">' +
       esc_(fill_(tr_(E.testBanner, lang), { to: rc.original.to, cc: rc.original.cc.join(', ') || '—' })) + '</td></tr>' : '') +
-    '<tr><td style="padding:24px 36px 16px;border-bottom:2px solid ' + INK + '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' +
+    '<tr><td class="px" style="padding:24px 36px 16px;border-bottom:2px solid ' + INK + '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' +
       '<td><span style="font-family:' + SERIF + ';font-size:17px;letter-spacing:.32em;text-transform:uppercase">' + esc_(words[0]) + '</span>' +
       '<span style="font-size:9px;letter-spacing:.34em;text-transform:uppercase;color:' + MUTED + ';margin-left:10px">' + esc_(words.slice(1).join(' ')) + '</span></td>' +
-      '<td align="right" style="font-size:11px;color:' + MUTED + ';white-space:nowrap">' + esc_(longDate_(model.generatedOn, lang)) + '</td></tr></table></td></tr>' +
+      '<td align="right" style="font-size:11px;color:' + MUTED + ';padding-left:12px">' + esc_(longDate_(model.generatedOn, lang)) + '</td></tr></table></td></tr>' +
     row('<div style="font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;color:' + BRASS + '">' + esc_(ui.title) + ' · ' + esc_(P.id) + '</div>' +
       '<div style="font-family:' + SERIF + ';font-size:28px;line-height:1.2;margin-top:10px">' + esc_(P.address) + '</div>' +
       '<div style="font-size:13px;color:' + MUTED + ';margin-top:6px">' + esc_(P.district + ', ' + P.town) + ' · ' +
         esc_(fill_(tr_(E.facts, lang), { type: tr_(TYPES[P.type], lang).replace(/^./, function (x) { return x.toUpperCase(); }), area: fmtInt_(P.area, lang), rooms: P.rooms, days: fmtInt_(P.daysOnMarket, lang) })) + '</div>', '28px 36px 0') +
     row('<p style="margin:0 0 12px">' + esc_(fill_(tr_(vars.name ? E.greeting : E.greetingAnon, lang), vars)) + '</p>' +
       '<p style="margin:0">' + fill_(tr_(E.intro[kind], lang), { id: esc_(vars.id), address: esc_(vars.address), days: vars.days }) + '</p>', '22px 36px 0;font-size:15px;line-height:1.65') +
-    row('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid ' + LINE + ';border-bottom:1px solid ' + LINE + '"><tr>' + kpis + '</tr></table>', '20px 36px 0') +
+    row('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid ' + LINE + ';border-bottom:1px solid ' + LINE + '">' + kpis + '</table>', '20px 36px 0') +
     row(diag, '24px 36px 0') + pointsHtml + planHtml +
     row('<div style="border-top:1px solid ' + LINE + ';padding-top:18px">' + label(tr_(E.howTitle, lang)) +
       '<p style="margin:0;font-size:13.5px;line-height:1.6;color:' + MUTED + '">' + esc_(tr_(E.how, lang)) + '</p></div>', '26px 36px 0') +
     row('<p style="margin:0 0 14px">' + fill_(esc_(tr_(E.closing, lang)), { support: '<a href="mailto:' + esc_(c.SUPPORT_EMAIL) + '" style="color:' + BRASS + '">' + esc_(c.SUPPORT_EMAIL) + '</a>' }) + '</p>' +
       '<p style="margin:0">' + esc_(tr_(E.signoff, lang)) + '<br><b>' + esc_(tr_(c.TEAM_NAME, lang)) + '</b><br><span style="color:' + MUTED + '">' + esc_(c.COMPANY_NAME) + '</span></p>', '22px 36px 28px;font-size:14px;line-height:1.6') +
-    '<tr><td style="padding:14px 36px;border-top:1px solid ' + LINE + ';background:#faf8f4;font-size:11px;line-height:1.55;color:#6c737a">' +
+    '<tr><td class="px" style="padding:14px 36px;border-top:1px solid ' + LINE + ';background:#faf8f4;font-size:11px;line-height:1.55;color:#6c737a">' +
       esc_(fill_(tr_(E.confidential, lang), { company: c.COMPANY_NAME, date: longDate_(model.generatedOn, lang) })) + '</td></tr>' +
     '</table></td></tr></table>';
+  if (lang === 'en') { html = enTypo_(html); subject = enTypo_(subject); }
   return { to: rc.to, cc: rc.cc.join(', '), bcc: rc.bcc.join(', '), subject: subject, html: html };
 }

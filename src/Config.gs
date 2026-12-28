@@ -22,10 +22,12 @@ var CONFIG_DEFAULTS_ = {
   RUN_LOG_TAB: 'Run log',
   REPORTS_FOLDER_ID: '',          // one sub-folder per day: YYYY-MM-DD
   RETENTION_DAYS: 7,
+  DELETE_PERMANENTLY: false,      // true: old day folders are deleted for good (needs the Drive advanced service); false: Drive bin (~30 days)
+  OUTBOX_KEEP_DAYS: 30,           // SENT outbox rows older than this keep only their audit columns (recipients, subject and body are blanked)
 
   // n8n sends the e-mails (Gmail node); Apps Script only queues them and pings the webhook
-  N8N_WEBHOOK_URL: '',
-  N8N_WEBHOOK_TOKEN: '',
+  N8N_WEBHOOK_URL: '',            // must be https
+  N8N_WEBHOOK_TOKEN: '',          // better in Script Properties (N8N_WEBHOOK_TOKEN), which take precedence over this file
 
   // Recipients
   ALLOWED_REQUESTER_DOMAINS: ['brisahomes.example'],   // form requests from any other domain go to the listing agent only
@@ -35,13 +37,16 @@ var CONFIG_DEFAULTS_ = {
   TEST_MODE: false,               // everything to TEST_EMAIL, no CC/BCC, subject tagged [TEST]
   TEST_EMAIL: 'qa@brisahomes.example',
   TEST_MAX_PROPERTIES: 0,         // >0: only the first N properties of the sweep
+  // Form abuse limits: one report per property and requester per day; at most this many form reports a day (the rest wait for tomorrow)
+  MAX_FORM_REPORTS_PER_DAY: 60,
+  MAX_FORM_REPORTS_PER_REQUESTER: 15,
 
   // Proactive sweep: a report goes out when a listing reaches these days without a lead
   SWEEP_FIRST_DAY: 20,            // then every SWEEP_EVERY days after day 30: 31, 61, 91...
   SWEEP_EVERY: 30,
 
   // Run
-  TIMEZONE: 'Europe/Paris',
+  TIMEZONE: 'Europe/Madrid',
   RUN_HOUR: 9,
   BATCH_SECONDS: 270,             // margin under Apps Script's 6-minute limit
   RUN_FORM_REQUESTS: true,
@@ -51,15 +56,20 @@ var CONFIG_DEFAULTS_ = {
   // Report
   DEFAULT_LANG: 'en',
   LANGS: ['en', 'es'],
-  EDIT_KEY: 'change-me',          // unlocks edit mode in the HTML report (cosmetic, not security)
+  EDIT_KEY: 'change-me',          // unlocks edit mode in the HTML report (cosmetic, not security); Script Properties (EDIT_KEY) take precedence
+  LISTING_LINKS: true,            // "View" links to the live listings in the comparables table (the demo turns them off: its URLs are fictitious)
   NEXT_REVIEW_DAYS: 14,           // the report proposes reviewing the situation again after this many days
   // Maximum-price filters buyers usually pick on portals: [up to this price, step]. The last step has no limit (null).
   SEARCH_PRICE_STEPS: [[400000, 20000], [1000000, 50000], [null, 250000]],
   MARKET_WITHDRAWN_MONTHS: 6,     // withdrawn listings younger than this count as comparables
   MAX_COMPARABLES_PER_PROPERTY: 400,
   CANDIDATE_RADIUS_M: { flat: 3000, house: 6000, country: 8000 },
-  USD_PER_TB: 6.25
+  USD_PER_TB: 6.25,
+  BQ_MAX_BYTES_BILLED: '20000000000'   // a query that would bill more than this (20 GB) fails instead of running
 };
+
+/** Secrets are read from Script Properties when they are set there, so they never need to live in a file. */
+var SECRET_KEYS_ = ['N8N_WEBHOOK_TOKEN', 'EDIT_KEY'];
 
 var CONFIG_CACHE_ = null;
 
@@ -68,6 +78,10 @@ function getConfig_() {
   var c = copy_(CONFIG_DEFAULTS_);
   var o = (typeof CONFIG_OVERRIDES !== 'undefined') ? CONFIG_OVERRIDES : {};
   for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) c[k] = o[k];
+  try {
+    var props = PropertiesService.getScriptProperties();
+    SECRET_KEYS_.forEach(function (k) { var v = props.getProperty(k); if (v) c[k] = v; });
+  } catch (e) { /* no Script Properties (outside Apps Script) */ }
   if (c.LANGS.indexOf(c.DEFAULT_LANG) < 0) c.DEFAULT_LANG = c.LANGS[0];
   CONFIG_CACHE_ = c;
   return c;
