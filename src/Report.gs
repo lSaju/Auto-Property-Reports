@@ -14,19 +14,38 @@ function editHash_(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h
 function renderReport_(model) {
   var c = getConfig_();
   var data = {
-    model: model, ui: REPORT_UI, langs: c.LANGS, sources: LEAD_SOURCES, types: TYPES,
+    model: model, ui: REPORT_UI, langs: c.LANGS, sources: LEAD_SOURCES, types: TYPES, recs: RECOMMENDATIONS,
     tiers: PRICE_TIERS.map(function (t) { return { key: t.key, max: isFinite(t.max) ? t.max : null, color: t.color, label: t.label, advice: t.advice }; }),
     editHash: editHash_(String(c.EDIT_KEY))
   };
   // "</" inside JSON would close the <script> element early
   var json = JSON.stringify(data).replace(/</g, '\\u003c');
-  var ui = REPORT_UI[model.lang] || REPORT_UI.en;
+  var ui = REPORT_UI[model.lang] || REPORT_UI.en, script = include_('ReportClient');
+  // Only this exact script may run: no external resource, no injected script, no form, no <base> (Content-Security-Policy)
+  var digest = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, script, Utilities.Charset.UTF_8));
+  var csp = "default-src 'none'; script-src 'sha256-" + digest + "'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
   return '<!DOCTYPE html>\n<html lang="' + model.lang + '"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">' +
-    '<title>' + esc_(ui.title + ' ' + model.id) + '</title><style>' + include_('ReportStyles') + '</style></head>' +
-    '<body><div class="wrap" id="app"><noscript>' + esc_(model.texts[model.lang].intro) + '</noscript></div>' +
+    '<meta http-equiv="Content-Security-Policy" content="' + csp + '">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">' +
+    '<title>' + esc_(ui.title + ' ' + model.id + ' · ' + model.property.address) + '</title><style>' + include_('ReportStyles') + '</style></head>' +
+    '<body><main class="wrap" id="app">' + staticSummary_(model) + '</main>' +
     '<script type="application/json" id="report-data">' + json + '</script>' +
-    '<script>' + include_('ReportClient') + '</script></body></html>';
+    '<script>' + script + '</script></body></html>';
+}
+
+/**
+ * What the file shows before (or without) its script: previews in Gmail, Outlook or Drive, and
+ * browsers with JavaScript off. The script replaces it with the interactive report.
+ */
+function staticSummary_(m) {
+  var L = m.lang, ui = REPORT_UI[L] || REPORT_UI.en, T = m.texts[L], P = m.property, Pr = m.price;
+  var row = function (k, v) { return '<tr><th scope="row" style="text-align:left;padding:4px 16px 4px 0;font-weight:600">' + esc_(k) + '</th><td>' + esc_(v) + '</td></tr>'; };
+  return '<div class="static"><p class="eyebrow">' + esc_(ui.title + ' · ' + P.id) + '</p><h1>' + esc_(P.address) + '</h1>' +
+    '<p>' + esc_(P.district + ', ' + P.town) + '</p><table>' +
+    row(ui.kAsking, fmtInt_(P.price, L) + ' €') + row(ui.kUnit, fmtInt_(P.unit, L) + ' €/m²') +
+    (Pr.published ? row(ui.kMarket, fmtInt_(Pr.reference, L) + ' €/m²') + row(ui.kDiff, (Pr.deviation >= 0 ? '+' : '−') + fmtPct_(100 * Pr.deviation, L, 1) + ' %') : '') +
+    row(ui.kDays, fmtInt_(P.daysOnMarket, L)) + row(ui.kLeads, fmtInt_(m.leads.total, L)) + '</table>' +
+    '<h2>' + esc_(ui.recTitle) + '</h2><p>' + esc_(T.recommendation) + '</p><p>' + esc_(T.intro) + '</p><p>' + esc_(T.price) + '</p></div>';
 }
 
 function reportFileName_(model) {

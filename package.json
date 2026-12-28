@@ -1,17 +1,20 @@
 {
   "name": "auto-property-reports",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Automated property reports for a real-estate agency: comparables engine, interactive HTML reports and e-mails, built on Google Apps Script, BigQuery and n8n. Demo with fictitious data.",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "test": "node tests/run.mjs",
     "data": "node tools/generate-sample-data.mjs",
     "demo": "node tools/build-demo.mjs",
     "impact": "node tools/impact-chart.mjs",
     "screenshots": "node tools/build-demo.mjs && node tools/screenshots.mjs",
-    "build": "node tools/generate-sample-data.mjs && node tools/build-demo.mjs && node tests/run.mjs"
+    "build": "node tools/generate-sample-data.mjs && node tools/build-demo.mjs && node tests/run.mjs",
+    "check": "node tools/build-demo.mjs && node tools/check-demo.mjs"
   }
 }

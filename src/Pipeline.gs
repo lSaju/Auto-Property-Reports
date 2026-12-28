@@ -11,7 +11,9 @@
  *   3. finalise   pings the n8n webhook (n8n sends the e-mails and marks rows SENT / requests Done),
  *                 writes the run log (counts, BigQuery bytes and cost) and deletes folders older
  *                 than RETENTION_DAYS.
- * A script lock prevents two runs from overlapping.
+ * A script lock prevents two runs from overlapping. Progress is saved after every report, and a
+ * watchdog trigger resumes the run if Apps Script stops it mid-batch; a run left unfinished on an
+ * earlier day is closed (its pending form requests go back to "Pending") before today's starts.
  */
 
 var REQ_STATUS = { PENDING: 'Pending', QUEUED: 'In queue', DONE: 'Done', NOT_FOUND: 'Not found' };
@@ -29,16 +31,39 @@ function log_(msg) { LOG_LINES_.push(msg); if (typeof Logger !== 'undefined') Lo
 // ---------------------------------------------------------------------------
 
 function dailyRun() {
+  var t0 = Date.now();
   withLock_(function () {
-    if (getRunState_()) { log_('WARN  A run is already in progress: continuing it'); return processBatch_(); }
+    var st = getRunState_();
+    if (st && st.runId.slice(0, 10) === isoDate_(todayMs_())) { log_('WARN  Today\'s run is already in progress: continuing it'); return processBatch_(t0); }
+    if (st) abandonRun_(st);
     prepareRun_();
-    processBatch_();
+    processBatch_(t0);
   });
 }
 
 function continueRun() {
+  var t0 = Date.now();
   deleteTriggers_('continueRun');
-  withLock_(function () { if (getRunState_()) processBatch_(); });
+  withLock_(function () { if (getRunState_()) processBatch_(t0); });
+}
+
+/**
+ * A run from an earlier day that never finished (an error, a quota, a stopped trigger): the reports
+ * already queued stay in the outbox; form requests it did not reach go back to "Pending" so today's
+ * run picks them up. Sweep jobs are not carried over: today's sweep recomputes them.
+ */
+function abandonRun_(st) {
+  var c = getConfig_();
+  log_('WARN  Unfinished run ' + st.runId + ' (' + st.cursor + ' jobs done): closing it before today\'s run');
+  try {
+    var jobs = readJson_(DriveApp.getFolderById(st.folderId), '_jobs_' + st.runId + '.json') || [];
+    var rows = jobs.slice(st.cursor).filter(function (j) { return j.kind === 'form' && j.row; });
+    if (rows.length) {
+      var sh = sheet_(c.REQUESTS_SHEET_ID, c.REQUESTS_TAB), H = headerIndex_(sh.getDataRange().getValues()[0]);
+      rows.forEach(function (j) { sh.getRange(j.row, H.status + 1).setValue(REQ_STATUS.PENDING); });
+    }
+  } catch (e) { log_('WARN  Could not restore the requests of ' + st.runId + ': ' + e.message); }
+  setRunState_(null);
 }
 
 /** Installs the daily trigger (run once by hand from the editor or the menu). */
@@ -68,7 +93,7 @@ function onOpen() {
 // ---------------------------------------------------------------------------
 
 function prepareRun_() {
-  var c = getConfig_(), started = nowMs_();
+  var c = getConfig_(), started = runClock_();
   var runId = isoDate_(todayMs_()) + '_' + (c.FIXED_NOW ? pad2_(c.RUN_HOUR) + '00' : Utilities.formatDate(new Date(), c.TIMEZONE, 'HHmm'));
   log_('START Run ' + runId + (c.TEST_MODE ? ' (TEST MODE)' : ''));
   var folder = dayFolder_();
@@ -81,7 +106,10 @@ function prepareRun_() {
       if (String(values[r][H.status]).trim() !== REQ_STATUS.PENDING) continue;
       var pid = String(values[r][H.property_id]).trim().toUpperCase();
       if (!idx.properties[pid]) { sh.getRange(r + 1, H.status + 1).setValue(REQ_STATUS.NOT_FOUND); log_('WARN  Row ' + (r + 1) + ': ' + pid + ' not in the portfolio'); continue; }
-      jobs.push({ kind: 'form', propertyId: pid, lang: parseLang_(values[r][H.language]), requester: String(values[r][H.agent_email]).trim(), row: r + 1 });
+      // The form's e-mail field is typed by people: only company addresses receive a report; otherwise it goes to the listing agent
+      var asked = String(values[r][H.agent_email]).trim(), requester = allowedRequester_(asked);
+      if (asked && !requester) log_('WARN  Row ' + (r + 1) + ': ' + asked + ' is not a company address, the report goes to the listing agent');
+      jobs.push({ kind: 'form', propertyId: pid, lang: parseLang_(values[r][H.language]), requester: requester, requesterName: requester ? nameFromEmail_(requester) : '', row: r + 1 });
       sh.getRange(r + 1, H.status + 1).setValue(REQ_STATUS.QUEUED);
       seen[pid] = true;
     }
@@ -92,7 +120,7 @@ function prepareRun_() {
     var sweep = [];
     data.properties.forEach(function (p) {
       var pid = String(p.property_id);
-      if (seen[pid] || !p.portal_ad_id) return;          // only published listings, and not twice the same day
+      if (seen[pid] || !p.portal_ad_id || p.portal_state !== 'active') return;   // only live listings, and not twice the same day
       var days = daysWithoutLead_(p, idx.leads[pid]);
       if (sweepDue_(days)) sweep.push({ kind: 'sweep', propertyId: pid, lang: parseLang_(p.lang), days: days });
     });
@@ -119,16 +147,21 @@ function loadDayData_(folder) {
 // 2. Batches
 // ---------------------------------------------------------------------------
 
-function processBatch_() {
-  var c = getConfig_(), st = getRunState_(), t0 = Date.now();
+/** t0 = when this execution started (data loading counts against the 6-minute limit too). */
+function processBatch_(t0) {
+  var c = getConfig_(), st = getRunState_();
+  t0 = t0 || Date.now();
+  // Watchdog: if Apps Script stops this execution, the run resumes from the last saved report
+  deleteTriggers_('continueRun');
+  ScriptApp.newTrigger('continueRun').timeBased().after(8 * 60 * 1000).create();
   var folder = DriveApp.getFolderById(st.folderId);
   var jobs = readJson_(folder, '_jobs_' + st.runId + '.json') || [];
   var idx = indexData_(loadDayData_(folder));
-  var outbox = sheet_(c.QUEUE_SHEET_ID, c.QUEUE_TAB, OUTBOX_HEADERS), rows = [];
+  var outbox = sheet_(c.QUEUE_SHEET_ID, c.QUEUE_TAB, OUTBOX_HEADERS);
   st.batches++;
-  for (var done = 0; st.cursor < jobs.length; st.cursor++, done++) {
+  for (var done = 0; st.cursor < jobs.length; done++) {
     if (done > 0 && Date.now() - t0 > c.BATCH_SECONDS * 1000) break;
-    var job = jobs[st.cursor];
+    var job = jobs[st.cursor], rows = [];
     try {
       var m = buildReportModel_(job.propertyId, idx, { lang: job.lang, kind: job.kind });
       var file = folder.createFile(reportFileName_(m), renderReport_(m), MimeType.HTML);
@@ -143,10 +176,13 @@ function processBatch_() {
       rows.push([st.runId, isoDate_(todayMs_()), 'ERROR', job.kind, job.propertyId, job.lang, '', '', '', '', '', '', '', '', '', job.row || '', '', String(e && e.message || e)]);
       log_('ERROR ' + job.propertyId + ': ' + (e && e.message || e));
     }
-  }
-  if (rows.length) outbox.getRange(outbox.getLastRow() + 1, 1, rows.length, OUTBOX_HEADERS.length).setValues(rows);
-  if (st.cursor < jobs.length) {
+    // One row and one saved cursor per report: a stopped execution never queues the same e-mail twice
+    outbox.getRange(outbox.getLastRow() + 1, 1, rows.length, OUTBOX_HEADERS.length).setValues(rows);
+    st.cursor++;
     setRunState_(st);
+  }
+  if (st.cursor < jobs.length) {
+    deleteTriggers_('continueRun');
     ScriptApp.newTrigger('continueRun').timeBased().after(60 * 1000).create();
     log_('PAUSE Time budget reached at ' + st.cursor + '/' + jobs.length + ': continuing in 1 minute');
     return st;
@@ -160,12 +196,16 @@ function processBatch_() {
 
 function finaliseRun_(st) {
   var c = getConfig_();
+  // The run is over as soon as every report is queued: clear the state first, so nothing below can leave it stuck
+  setRunState_(null);
+  deleteTriggers_('continueRun');
   if (st.reports) notifyN8n_(st);
   var cost = round_(st.bytes / Math.pow(1024, 4) * c.USD_PER_TB, 4);
-  sheet_(c.QUEUE_SHEET_ID, c.RUN_LOG_TAB, RUN_LOG_HEADERS).appendRow([st.runId, new Date(st.started).toISOString(), new Date(nowMs_()).toISOString(),
-    st.formJobs, st.sweepJobs, st.reports, st.errors, st.notPublished, st.batches, st.bytes, cost]);
-  purgeOldFolders_();
-  setRunState_(null);
+  try {
+    sheet_(c.QUEUE_SHEET_ID, c.RUN_LOG_TAB, RUN_LOG_HEADERS).appendRow([st.runId, new Date(st.started).toISOString(), new Date(runClock_()).toISOString(),
+      st.formJobs, st.sweepJobs, st.reports, st.errors, st.notPublished, st.batches, st.bytes, cost]);
+  } catch (e) { log_('WARN  Run log not written: ' + e.message); }
+  try { purgeOldFolders_(); } catch (e) { log_('WARN  Retention skipped: ' + e.message); }
   log_('END   ' + st.reports + ' reports queued, ' + st.errors + ' errors, ' + st.batches + ' batch(es), BigQuery ≈ ' + cost + ' USD');
   return st;
 }
@@ -181,12 +221,16 @@ function notifyN8n_(st) {
   } catch (e) { log_('WARN  n8n webhook failed (' + e.message + '): the schedule will retry'); }
 }
 
-/** Day folders are named YYYY-MM-DD; the ones older than RETENTION_DAYS go to the bin. */
+/**
+ * Day folders are named YYYY-MM-DD; the ones older than RETENTION_DAYS go to the bin. Only folders
+ * this system created (they hold its _data.json cache) are touched, never a folder someone made by hand.
+ */
 function purgeOldFolders_() {
   var c = getConfig_(), limit = todayMs_() - c.RETENTION_DAYS * DAY_MS, it = DriveApp.getFolderById(c.REPORTS_FOLDER_ID).getFolders(), n = 0;
   while (it.hasNext()) {
     var f = it.next(), d = parseDate_(f.getName());
-    if (/^\d{4}-\d{2}-\d{2}$/.test(f.getName()) && d < limit) { f.setTrashed(true); n++; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f.getName()) || !(d < limit) || !f.getFilesByName('_data.json').hasNext()) continue;
+    try { f.setTrashed(true); n++; } catch (e) { log_('WARN  Could not delete folder ' + f.getName() + ': ' + e.message); }
   }
   if (n) log_('INFO  ' + n + ' folder(s) older than ' + c.RETENTION_DAYS + ' days deleted');
 }
@@ -194,6 +238,26 @@ function purgeOldFolders_() {
 // ---------------------------------------------------------------------------
 // Helpers: lock, state, Drive, Sheets
 // ---------------------------------------------------------------------------
+
+/** Clock for the run log: the real time, or the run hour on the pinned day when FIXED_NOW is set (demo, tests). */
+function runClock_() {
+  var c = getConfig_();
+  return c.FIXED_NOW ? parseDate_(c.FIXED_NOW) + c.RUN_HOUR * 3600000 : Date.now();
+}
+
+/** A company address from the form, or '' (unknown domains and malformed values are refused). */
+function allowedRequester_(email) {
+  var e = String(email || '').trim().toLowerCase(), m = /^[a-z0-9._%+-]+@([a-z0-9-]+(\.[a-z0-9-]+)+)$/.exec(e);
+  if (!m) return '';
+  var domains = (getConfig_().ALLOWED_REQUESTER_DOMAINS || []).map(function (d) { return String(d).toLowerCase(); });
+  return domains.indexOf(m[1]) >= 0 ? e : '';
+}
+
+/** 'hugo.serrano@…' -> 'Hugo' (for the greeting); '' when the address does not look like a name. */
+function nameFromEmail_(email) {
+  var first = String(email).split('@')[0].split(/[._-]/)[0];
+  return /^[a-z]{2,}$/i.test(first) ? first.charAt(0).toUpperCase() + first.slice(1).toLowerCase() : '';
+}
 
 function withLock_(fn) {
   var lock = LockService.getScriptLock();

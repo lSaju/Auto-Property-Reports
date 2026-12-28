@@ -29,7 +29,7 @@ El sistema se puso en marcha en **febrero de 2026**. Qué cambió para el negoci
 | Quién recibe un informe | Solo los inmuebles por los que preguntaba un agente | Todo inmueble que se estanca, automáticamente, y cada petición del formulario |
 | Cuándo | Cuando alguien tenía tiempo de prepararlo | A la mañana siguiente, todos los días |
 | Criterio | Los comparables y el criterio de cada persona | Un motor y unas reglas para toda la empresa |
-| Formato | Documentos estáticos | Informe interactivo: el agente ajusta comparables y simula precios delante del propietario |
+| Formato | Documentos estáticos | Informe interactivo: escenarios de precio con la evidencia de la zona, mapa de comparables, simulador de precio y próximos pasos, todo ajustable delante del propietario |
 | Idioma | Uno | Español o inglés, según el agente, y cambiable en el propio informe |
 
 ![Bajadas de precio acordadas con propietarios por semana, 2026 frente a 2025, en índice](assets/impact-price-reductions.svg)
@@ -62,26 +62,36 @@ antes de que el anuncio se queme, en lugar de enterarse en la revisión mensual.
 2. **Datos, una vez al día.** Seis consultas (cartera, contactos, posicionamiento en portal, estadísticas semanales, feed de mercado, cierres) se ejecutan una vez,
    se guardan como JSON en la carpeta del día y las reutilizan todos los lotes. El registro anota los bytes procesados y el coste.
 3. **Estudio.** El [motor de comparables](#el-motor-de-comparables) estima el precio de mercado por m² y cuánto fiarse de él.
-4. **Informe.** Un HTML autocontenido por inmueble (sin CDN, funciona sin conexión como adjunto) con ocho secciones.
+4. **Informe.** Un HTML autocontenido por inmueble (sin CDN, funciona sin conexión como adjunto) con diez secciones, resumen, preguntas frecuentes y glosario.
 5. **Correo.** Apps Script nunca envía correos: escribe el correo (destinatarios, asunto, cuerpo, archivo de Drive) en una hoja de **salida** y llama
    a un webhook de n8n. n8n lo envía con Gmail, marca la fila como *SENT* y cierra la petición. Una ejecución horaria en n8n hace de red de seguridad.
-6. **Mantenimiento.** Los lotes se detienen antes del límite de 6 minutos de Apps Script y se reprograman solos; un bloqueo evita ejecuciones solapadas;
-   las carpetas de más de 7 días se borran; el **modo prueba** envía todo a un único buzón con los destinatarios reales en un aviso.
+6. **Mantenimiento.** Los lotes se detienen antes del límite de 6 minutos de Apps Script (carga de datos incluida) y se reprograman solos;
+   el progreso se guarda tras cada informe y un activador de vigilancia reanuda una ejecución que Apps Script haya detenido, así que ningún correo
+   se encola dos veces; una ejecución que quedó sin terminar un día anterior se cierra y sus peticiones del formulario vuelven a *Pendiente*;
+   un bloqueo evita ejecuciones solapadas; las carpetas de día de más de 7 días creadas por el sistema se borran (nunca una carpeta hecha a mano); el **modo prueba** envía todo a un único buzón con los destinatarios reales en un aviso.
 
 ### El informe, sección a sección
 
+Escrito para el **propietario**: palabras sencillas, cada cifra explicada y la evidencia de su propia zona, para que una revisión de precio
+sea una decisión que entiende y no una petición que rechaza.
+
 | # | Sección | Qué muestra | Criterio |
 |---|---|---|---|
+| | En resumen | Precio, interés de compradores y visibilidad en tres puntos; **lo que está funcionando bien**; la recomendación | La recomendación sigue a las comparables seleccionadas |
 | 1 | La propiedad | Tipo, superficie, precio, días publicada, contactos | |
 | 2 | Visibilidad en portales | Cuántas agencias anuncian la misma vivienda en el portal principal y nuestra posición | Exclusiva / primera / detrás de otra agencia |
-| 3 | Contactos | Donut por origen, días desde el último | Aviso desde el día 20 |
-| 4 | Posicionamiento de precio | Referencia de mercado, rango P25–P75, confianza, escala de 9 tramos, **simulador de precio** | No se publica si la confianza es baja |
-| 5 | Mercado comparable | Cada vivienda comparable con distancia, superficie, precio, €/m² ajustado y peso; **desmarca viviendas y la referencia se recalcula** | Duplicados entre portales fusionados |
-| 6 | Absorción y cierres | Cuánto tiempo estuvieron publicadas las comparables; margen de negociación de los cierres recientes del barrio | Margen solo con 3 o más cierres |
-| 7 | Rendimiento online | Visitas semanales y contactos por e-mail (26 semanas), últimas 4 semanas frente a las 4 anteriores | |
-| 8 | Actividad del agente | Visitas presenciales, dosieres, contactos atendidos | |
+| 3 | ¿Quién se interesa? | Contactos por origen, días desde el último | Aviso desde el día 20 |
+| 4 | Precio frente al mercado | Precio de mercado, rango P25–P75, fiabilidad, escala de 9 tramos, **gráfico de la vivienda entre todas las similares**, “pide más que N de cada 10”, **simulador de precio** (tramo, tiempo de venta, búsquedas de compradores alcanzadas) | No se publica si la fiabilidad es baja |
+| 5 | ¿Qué pasaría con otros precios? | **Escenarios**: precio actual, precio alto de mercado, precio de mercado, precio competitivo y la simulación del propietario, cada uno con su posición, tiempo típico de venta y las búsquedas de compradores en que aparece | El precio alto nunca supera en más de un 6,5 % el de mercado |
+| 6 | ¿Con qué viviendas se ha comparado? | **Mapa** de las comparables alrededor de la vivienda y la tabla (ordenable, filtrable); **pulsa una vivienda en el mapa o desmárcala y todas las cifras se recalculan** | Duplicados entre portales fusionados |
+| 7 | ¿Cuánto tardan en venderse? | Tiempo publicado, margen de negociación de las ventas recientes y **cuánto tardaron en retirarse las viviendas a precio de mercado frente a las de más de un 10 % por encima** en la zona | Evidencia solo con 4 o más retiradas por grupo y una diferencia clara |
+| 8 | Rendimiento online | Visitas semanales y contactos por e-mail (26 semanas), últimas 4 semanas frente a las 4 anteriores | |
+| 9 | Actividad del agente | Visitas presenciales, dosieres, contactos atendidos | Valores a cero ocultos |
+| 10 | Próximos pasos | Lo que proponemos, **quién se encarga** (decisión del propietario, trabajo nuestro, juntos) y la fecha de la próxima revisión | |
+| | Preguntas frecuentes y glosario | De dónde salen las cifras, por qué bajar el precio no es perder dinero, cómo leer el informe | |
 
-El agente puede cambiar de idioma, editar cualquier párrafo antes de compartirlo (modo edición, guardado en su navegador) y guardarlo como PDF.
+El agente puede cambiar de idioma, editar cualquier párrafo antes de compartirlo (modo edición, guardado como texto plano en su navegador y solo para ese informe) y guardarlo como PDF.
+El correo al agente es un **briefing** de una pantalla: cifras clave, diagnóstico con el precio propuesto y la diferencia en € y %, **argumentos** numerados para el propietario (rango de mercado, evidencia de tiempo de venta, margen de negociación, el umbral de búsqueda justo por debajo del precio), próximos pasos con quién hace cada uno y cómo usar el adjunto.
 
 ### El motor de comparables
 
@@ -106,13 +116,25 @@ El agente puede cambiar de idioma, editar cualquier párrafo antes de compartirl
 
 | | |
 |---|---|
-| ![Página de inicio de la demo](assets/screenshots/01-demo-start.png) **Inicio de la demo**: qué es y por dónde empezar | ![Precio frente al mercado](assets/screenshots/03-price-and-simulator.png) **Precio frente al mercado**, con simulador |
+| ![Página de inicio de la demo](assets/screenshots/01-demo-start.png) **Inicio de la demo**: qué es y por dónde empezar | ![Precio frente al mercado](assets/screenshots/03-price-and-simulator.png) **Precio frente al mercado**: la vivienda entre todas las similares |
+| ![Escenarios de precio](assets/screenshots/13-price-scenarios.png) **Escenarios de precio** con la simulación del propietario | ![Tiempo de venta](assets/screenshots/14-time-to-sell.png) **Tiempo de venta**: a precio de mercado frente a sobrevaloradas, en la misma zona |
+| ![Próximos pasos](assets/screenshots/15-next-steps.png) **Próximos pasos** y preguntas frecuentes | ![Mapa y tabla de comparables](assets/screenshots/04-comparables.png) **Comparables**: pulsa una vivienda en el mapa y todo se recalcula |
 | ![Galería de informes](assets/screenshots/11-demo-reports.png) **Todos los informes** de la ejecución, cada uno en una situación distinta | ![Ejecución diaria](assets/screenshots/12-demo-daily-run.png) **Ejecución diaria**: formulario, salida, registro |
-| ![Tabla de comparables](assets/screenshots/04-comparables.png) **Comparables**: desmarca una vivienda y la referencia se recalcula | ![Donut de contactos](assets/screenshots/05-enquiries-and-activity.png) **Contactos** por origen |
-| ![Actividad semanal en portal](assets/screenshots/06-portal-activity.png) **Actividad en portal** y del agente | ![Informe en español](assets/screenshots/07-spanish.png) Versión en **español** |
-| ![Precio no publicado](assets/screenshots/08-price-not-published.png) **Confianza baja**: precio retenido, con el motivo | ![Correo del barrido](assets/screenshots/10-email-sweep.png) **Correo** enviado el día 31 sin contactos |
+| ![Contactos por origen](assets/screenshots/05-enquiries-and-activity.png) **Contactos** por origen | ![Informe en español](assets/screenshots/07-spanish.png) Versión en **español** |
+| ![Actividad semanal en portal](assets/screenshots/06-portal-activity.png) **Actividad en portal** | ![Precio no publicado](assets/screenshots/08-price-not-published.png) **Fiabilidad baja**: precio retenido, con el motivo |
+| ![Correo al agente](assets/screenshots/10-email-sweep.png) **Correo** al agente, con argumentos para la reunión | |
 
 <img src="assets/screenshots/09-mobile.png" alt="Informe en el móvil" width="260">
+
+---
+
+## Seguridad y fiabilidad
+
+- **Informes:** una Content-Security-Policy solo deja ejecutar el script propio del informe (fijado por su hash SHA-256): ningún recurso externo, ningún script inyectado, ningún formulario, ningún `<base>`. Los datos van incrustados como JSON con `<` escapado, cada valor se escapa al mostrarse y solo se conservan enlaces `http(s)` a los anuncios. Las ediciones se guardan como texto plano, por informe. El archivo también se lee sin JavaScript (las vistas previas de correo y Drive muestran las cifras clave).
+- **Quién recibe qué:** las peticiones del formulario desde direcciones fuera de `ALLOWED_REQUESTER_DOMAINS` nunca reciben un informe (va al agente del inmueble); el webhook exige un token; el formulario de subida de posicionamiento exige autenticación básica.
+- **Envío:** n8n reserva cada fila (*SENDING*) antes de Gmail, así que la ejecución por webhook y la red de seguridad horaria nunca envían el mismo correo dos veces; una descarga o un envío fallido marca la fila como *ERROR* y el bucle continúa.
+- **Cifras honestas:** sin precio publicado no hay veredicto; el precio propuesto siempre es inferior al actual; la evidencia solo se muestra cuando la muestra la respalda; informe, simulador y correo usan las mismas cifras sin redondear. Las comparables que piden más de un 35 % por encima o un 26 % por debajo del precio de mercado por m² se apartan, como haría un tasador; los datos de ejemplo están calibrados sobre un mercado costero real (la mayoría de propietarios por encima del mercado, márgenes de negociación del 3–8 %, 1.600–5.000 €/m²) y las pruebas lo comprueban.
+- **Comprobado automáticamente:** `npm test` (66 pruebas, solo Node) y `npm run check`, que abre cada página de la demo en Edge o Chrome sin interfaz, prueba cada interacción y falla ante cualquier error, violación de CSP o marcador sin sustituir.
 
 ---
 
@@ -120,27 +142,28 @@ El agente puede cambiar de idioma, editar cualquier párrafo antes de compartirl
 
 ```
 src/                 Proyecto de Apps Script (lo que se despliega)
-  Pipeline.gs        ejecución diaria, lotes, salida, webhook, registro, retención
+  Pipeline.gs        ejecución diaria, lotes, recuperación, salida, webhook, registro, retención
   Data.gs            capa de datos (muestra o BigQuery) y selección de candidatas
   Queries.gs         las seis consultas de BigQuery (esquema genérico)
   Comparables.gs     motor de comparables
-  Analysis.gs        inmueble -> modelo del informe, criterio de cada párrafo
+  Analysis.gs        inmueble -> modelo del informe: criterio de cada párrafo, evidencia de tiempo de venta, puntos fuertes, próximos pasos
   Texts.gs           todos los textos en inglés y español, los 9 tramos de precio
   Report.gs          genera el informe HTML autocontenido
   ReportStyles.html  CSS del informe (incluye estilos de impresión)
-  ReportClient.html  script del informe: gráficos en SVG, simulador, recálculo, modo edición, cambio de idioma
-  Email.gs           destinatarios y cuerpo del correo
+  ReportClient.html  script del informe: gráficos y mapa en SVG, escenarios, simulador, recálculo, modo edición, cambio de idioma
+  Email.gs           destinatarios, cuerpo del correo y argumentos
   Config.gs          configuración con valores seguros (se sobrescribe con src/config.js, fuera de git)
-  SampleData.gs      datos ficticios generados
+  SampleData.gs      datos ficticios generados: 120 inmuebles, más de 1.900 anuncios de mercado, 5 municipios
 n8n/                 plantillas de flujos: envío de informes, importación semanal del posicionamiento
-tools/               generador de datos, simulador de Apps Script para Node, demo, capturas
-tests/run.mjs        42 pruebas: motor, criterios, correos, ejecución completa, informe
+tools/               generador de datos, simulador de Apps Script para Node, demo, comprobación en navegador, capturas
+tests/run.mjs        66 pruebas: motor, criterios, evidencia para el propietario, correos, ejecución completa y recuperación, seguridad del informe
 docs/                arquitectura (inglés y español)
 ```
 
 ```bash
-npm test             # 42 pruebas, sin dependencias
+npm test             # 66 pruebas, sin dependencias
 npm run build        # regenera datos + demo + pruebas
+npm run check        # genera la demo y comprueba cada página en un navegador sin interfaz (Edge o Chrome)
 npm run screenshots  # necesita Edge o Chrome
 ```
 

@@ -33,8 +33,8 @@ var TYPES = {
 var PRICE_TIERS = [
   { max: -0.15, key: 'well_below', color: '#2e4a68',
     label: { en: 'Well below market', es: 'Muy por debajo del mercado' },
-    advice: { en: 'The asking price is {pct} % below comparable homes. It should sell fast: check that the owner is not leaving money on the table.',
-              es: 'El precio está un {pct} % por debajo de viviendas comparables. Debería venderse rápido: conviene confirmar que el propietario no está perdiendo dinero.' } },
+    advice: { en: 'The asking price is {pct} % below comparable homes. It should sell fast; it is worth confirming together that the price is not leaving money on the table.',
+              es: 'El precio está un {pct} % por debajo de viviendas comparables. Debería venderse rápido; conviene confirmar juntos que no se está dejando dinero sobre la mesa.' } },
   { max: -0.07, key: 'below', color: '#56728f',
     label: { en: 'Below market', es: 'Por debajo del mercado' },
     advice: { en: 'The asking price is {pct} % below comparable homes: a strong argument for buyers.',
@@ -65,8 +65,8 @@ var PRICE_TIERS = [
               es: 'El precio está un {pct} % por encima del precio de mercado. A este nivel la mayoría de compradores lo descartan en sus filtros: recomendamos revisarlo a unos {target}.' } },
   { max: Infinity, key: 'out_of_market', color: '#6a2d24',
     label: { en: 'Out of market', es: 'Fuera de mercado' },
-    advice: { en: 'The asking price is {pct} % above the market price: the home is out of the market range and will hardly receive offers until the price is reviewed (market price around {target}).',
-              es: 'El precio está un {pct} % por encima del precio de mercado: la vivienda está fuera de mercado y difícilmente recibirá ofertas hasta revisar el precio (precio de mercado en torno a {target}).' } }
+    advice: { en: 'The asking price is {pct} % above the market price: the home is out of the market range and will hardly receive offers until the price is reviewed. A price inside the market range would be around {target}.',
+              es: 'El precio está un {pct} % por encima del precio de mercado: la vivienda está fuera de mercado y difícilmente recibirá ofertas hasta revisar el precio. Un precio dentro del rango de mercado estaría en torno a {target}.' } }
 ];
 
 function priceTier_(deviation) {
@@ -82,7 +82,7 @@ var REPORT_UI = {
     editOn: 'Edit mode: select any paragraph to amend it before sharing. Changes are kept in this browser only.', reset: 'Restore original text',
     sumTitle: 'At a glance', sumSub: 'The three things worth knowing about the property today.',
     kpPrice: 'Price', kpInterest: 'Buyer interest', kpVisibility: 'Visibility', recTitle: 'Our recommendation',
-    kpNotAssessed: 'Not assessed', kpEnquiries: '{n} enquiries', kpLast: 'The last one arrived {d} days ago.', kpNone: 'No enquiries yet.',
+    kpNotAssessed: 'Not assessed', kpEnquiries: '{n} enquiries', kpEnquiry: '1 enquiry', kpLast: 'The last one arrived {ago}.', agoToday: 'today', agoYesterday: 'yesterday', agoDays: '{d} days ago', kpNone: 'No enquiries yet.',
     kpPos: 'Position {rank} of {n}', kpSole: 'Sole agency', kpUnpublished: 'Not published', kpDiff: '{sign}{pct} % compared with the market price of similar homes.',
     s1: 'The property', s2: 'How visible is the listing?', s3: 'Who is interested?', s4: 'How does the price compare with the market?',
     s5: 'Which homes were compared?', s6: 'How long do homes take to sell?', s7: 'How is the listing performing online?', s8: 'What has your agent done?',
@@ -102,12 +102,12 @@ var REPORT_UI = {
     scaleLow: 'Below market', scaleMid: 'In line', scaleHigh: 'Above market',
     simTitle: 'Price simulator', simHelp: 'Move the slider to see how a different asking price would compare with the market.', simPrice: 'Asking price', simPosition: 'Position',
     cSel: 'Use', cDist: 'Distance', cArea: 'm²', cRooms: 'Bed.', cPrice: 'Price €', cUnit: '€/m²', cAdj: '€/m² for this size', cStatus: 'Status', cWeight: 'Similarity',
-    active: 'For sale', withdrawn: 'Withdrawn', open: 'View', recalc: '{n} homes selected · market price {ref} €/m²',
+    active: 'For sale', withdrawn: 'Withdrawn', open: 'View', recalc: '{n#% home selected|% homes selected} · market price {ref} €/m²',
     selectAll: 'Select all', selectNone: 'Clear selection',
     tableHint: 'Untick any home you do not consider comparable: the market price is recalculated instantly. “€/m² for this size” adjusts each home’s price to the size of this property, because larger homes usually cost less per m².',
     wViews: 'Views', wFav: 'Saved as favourite', wContacts: 'E-mail contacts', weekOf: 'Week of {date}',
     aViewings: 'Viewings', aExposes: 'Brochures sent', aLeads: 'Enquiries handled',
-    t6Days: 'Typical time on the market', daysUnit: 'days', t6Disc: 'Typical discount when selling', t6DiscSub: 'From {n} recent sales in the area',
+    t6Days: 'Typical time on the market', daysUnit: 'days', t6Disc: 'Typical discount when selling', t6DiscSub: 'From {n#% recent sale|% recent sales} in the area',
     t6Homes: 'Similar homes', t6HomesSub: '{a} for sale · {w} withdrawn',
     gTitle: 'How to read this report', gSub: 'Short definitions of the terms used.',
     g: [['Price per m²', 'The asking price divided by the built area. It lets homes of different sizes be compared.'],
@@ -116,6 +116,30 @@ var REPORT_UI = {
         ['Reliability', 'How much the estimate can be trusted, depending on how many similar homes there are, how close they are and how similar their prices are. When it is low, we do not publish a price.'],
         ['Enquiry', 'A buyer who has contacted us about the home, by phone, e-mail or through a portal.'],
         ['Withdrawn home', 'A home that was for sale in the last six months and is no longer advertised, usually because it was sold.']],
+    strengthsTitle: 'What is working well',
+    posTitle: 'Your home among similar homes', posLine: 'At {price} €/m², your home asks more per m² than {k} of every 10 similar homes nearby.', posLineAll: 'At {price} €/m², your home asks more per m² than every similar home nearby.', posLineNone: 'At {price} €/m², your home asks less per m² than every similar home nearby.',
+    posYou: 'Your home', posSim: 'Simulated price', posRange: 'Market range', posHomes: 'Similar homes', posMarket: 'Market price',
+    sScen: 'What would happen at other prices?', dScen: 'Reference prices taken from the market, and what the evidence of the area says about each one.',
+    scCurrent: 'Current price', scHigh: 'Upper market price', scMarket: 'Market price', scQuick: 'Competitive price', scSim: 'Your simulation',
+    scPrice: 'Asking price', scVs: 'Versus market', scMore: 'Asks more than', scMoreV: '{k} of 10 similar', scMoreAll: 'all similar homes', scMoreNone: 'none of them', scTime: 'Typical time to sell', scFilter: 'Appears in searches up to', scNet: 'Likely sale price',
+    scNote: '“Typical time to sell” comes from similar homes in the area withdrawn (usually sold) in the last six months, grouped by how they were priced. “Likely sale price” applies the usual negotiation margin in the area ({margin} %).',
+    scNoteNoMargin: '“Typical time to sell” comes from similar homes in the area withdrawn (usually sold) in the last six months, grouped by how they were priced.',
+    searchLine: 'Most buyers filter portals by maximum price. At {price} € the home only appears to buyers searching up to {band} € or more.',
+    searchLower: ' At {below} € it would also appear to everyone searching up to {below} €.',
+    abInLine: 'Priced in line: off the market in', abAbove: 'Priced >10 % above: off the market in', abStill: 'Overpriced homes still for sale', abDaysSub: 'median of {n} homes no longer advertised, wider area', abStillSub: '{s} of {n#% home|% homes}',
+    simFilter: 'Searches up to', simTime: 'Typical time to sell', simMore: 'Asks more than',
+    mapTitle: 'Where are the similar homes?', mapNote: 'Your home is at the centre. Larger dots are more similar; filled dots are for sale, hollow ones were withdrawn. Select a dot to include or exclude it from the calculation.',
+    mapScale: '{d} from your home', mapNoteView: 'Your home is at the centre. Larger dots are more similar; filled dots are for sale, hollow ones were withdrawn.',
+    cDays: 'Days listed', fltAll: 'All', fltActive: 'For sale', fltWithdrawn: 'Withdrawn', sortHint: 'Select a column heading to sort the table.',
+    sPlan: 'Next steps', dPlan: 'What we propose, who takes care of it and when we will review it together.',
+    whoOwner: 'Your decision', whoAgency: 'Our work', whoBoth: 'Together',
+    faqTitle: 'Frequently asked questions', faqSub: 'What owners usually ask us about this report.',
+    faq: [['Where do these figures come from?', 'From the listings of similar homes in the area, for sale or withdrawn in the last six months, across all the main portals (a home advertised several times counts once), and from recent sales in the area. It is a market study, not a formal valuation.'],
+          ['Why compare with asking prices and not with what a neighbour sold for?', 'A single sale can be exceptional. We weigh many similar homes, giving more weight to the closest and most similar, and adjust each one to the size of your home. If you do not consider a home comparable, untick it and the market price is recalculated.'],
+          ['Does lowering the price mean losing money?', 'What counts is the final sale price. Homes priced above the market take longer to sell and usually close further below their asking price; a price in line with the market brings more viewings and more room to negotiate.'],
+          ['Why do the days without enquiries matter?', 'Most enquiries arrive in the first weeks. When a listing goes weeks without new interest, active buyers have already seen it and discarded it: that is the moment to review price, presentation or visibility.'],
+          ['Can I try other prices?', 'Yes. The price simulator in section {sim} shows how any price would compare with the market, how many buyers it would reach and how long similar homes took to sell.'],
+          ['What happens now?', 'Your agent will go through this report with you, agree the next steps and update it on the next review date.']],
     notPublished: 'There are not enough reliable comparable homes to publish a price analysis for this property ({reason}). Your agent can prepare a personalised valuation.',
     footer: 'Prepared by the {team} of {company} with market data available on {date}. Figures are indicative and do not constitute a formal valuation.'
   },
@@ -125,7 +149,7 @@ var REPORT_UI = {
     editOn: 'Modo edición: selecciona cualquier párrafo para ajustarlo antes de compartirlo. Los cambios solo se guardan en este navegador.', reset: 'Restaurar el texto original',
     sumTitle: 'En resumen', sumSub: 'Lo más importante de la propiedad hoy, en tres puntos.',
     kpPrice: 'Precio', kpInterest: 'Interés de compradores', kpVisibility: 'Visibilidad', recTitle: 'Nuestra recomendación',
-    kpNotAssessed: 'Sin valorar', kpEnquiries: '{n} contactos', kpLast: 'El último llegó hace {d} días.', kpNone: 'Todavía no hay contactos.',
+    kpNotAssessed: 'Sin valorar', kpEnquiries: '{n} contactos', kpEnquiry: '1 contacto', kpLast: 'El último llegó {ago}.', agoToday: 'hoy', agoYesterday: 'ayer', agoDays: 'hace {d} días', kpNone: 'Todavía no hay contactos.',
     kpPos: 'Posición {rank} de {n}', kpSole: 'Única agencia', kpUnpublished: 'No publicada', kpDiff: '{sign}{pct} % respecto al precio de mercado de viviendas similares.',
     s1: 'La propiedad', s2: '¿Qué visibilidad tiene el anuncio?', s3: '¿Quién está interesado?', s4: '¿Cómo está el precio frente al mercado?',
     s5: '¿Con qué viviendas se ha comparado?', s6: '¿Cuánto tardan en venderse las viviendas?', s7: '¿Cómo funciona el anuncio en internet?', s8: '¿Qué ha hecho su agente?',
@@ -145,12 +169,12 @@ var REPORT_UI = {
     scaleLow: 'Bajo mercado', scaleMid: 'En línea', scaleHigh: 'Sobre mercado',
     simTitle: 'Simulador de precio', simHelp: 'Mueva el control para ver cómo quedaría otro precio de venta frente al mercado.', simPrice: 'Precio de venta', simPosition: 'Posición',
     cSel: 'Usar', cDist: 'Distancia', cArea: 'm²', cRooms: 'Dorm.', cPrice: 'Precio €', cUnit: '€/m²', cAdj: '€/m² a este tamaño', cStatus: 'Estado', cWeight: 'Parecido',
-    active: 'En venta', withdrawn: 'Retirada', open: 'Ver', recalc: '{n} viviendas seleccionadas · precio de mercado {ref} €/m²',
+    active: 'En venta', withdrawn: 'Retirada', open: 'Ver', recalc: '{n#% vivienda seleccionada|% viviendas seleccionadas} · precio de mercado {ref} €/m²',
     selectAll: 'Seleccionar todas', selectNone: 'Quitar selección',
     tableHint: 'Desmarque cualquier vivienda que no considere comparable: el precio de mercado se recalcula al instante. «€/m² a este tamaño» ajusta el precio de cada vivienda a la superficie de esta propiedad, porque las viviendas grandes suelen costar menos por m².',
     wViews: 'Visitas', wFav: 'Guardada en favoritos', wContacts: 'Contactos por e-mail', weekOf: 'Semana del {date}',
     aViewings: 'Visitas presenciales', aExposes: 'Dosieres enviados', aLeads: 'Contactos atendidos',
-    t6Days: 'Tiempo habitual a la venta', daysUnit: 'días', t6Disc: 'Descuento habitual al vender', t6DiscSub: 'Según {n} ventas recientes en la zona',
+    t6Days: 'Tiempo habitual a la venta', daysUnit: 'días', t6Disc: 'Descuento habitual al vender', t6DiscSub: 'Según {n#% venta reciente|% ventas recientes} en la zona',
     t6Homes: 'Viviendas similares', t6HomesSub: '{a} en venta · {w} retiradas',
     gTitle: 'Cómo leer este informe', gSub: 'Definiciones breves de los términos utilizados.',
     g: [['Precio por m²', 'El precio de venta dividido entre la superficie construida. Permite comparar viviendas de distinto tamaño.'],
@@ -159,6 +183,30 @@ var REPORT_UI = {
         ['Fiabilidad', 'Cuánto podemos confiar en la estimación, según cuántas viviendas similares hay, lo cerca que están y lo parecidos que son sus precios. Si es baja, no publicamos un precio.'],
         ['Contacto', 'Un comprador que se ha interesado por la vivienda, por teléfono, e-mail o a través de un portal.'],
         ['Vivienda retirada', 'Una vivienda que estuvo a la venta en los últimos seis meses y ya no se anuncia, normalmente porque se vendió.']],
+    strengthsTitle: 'Lo que funciona bien',
+    posTitle: 'Su vivienda entre las similares', posLine: 'Con {price} €/m², su vivienda pide más por m² que {k} de cada 10 viviendas similares de la zona.', posLineAll: 'Con {price} €/m², su vivienda pide más por m² que todas las viviendas similares de la zona.', posLineNone: 'Con {price} €/m², su vivienda pide menos por m² que todas las viviendas similares de la zona.',
+    posYou: 'Su vivienda', posSim: 'Precio simulado', posRange: 'Rango de mercado', posHomes: 'Viviendas similares', posMarket: 'Precio de mercado',
+    sScen: '¿Qué pasaría con otros precios?', dScen: 'Precios de referencia sacados del mercado y lo que dice la evidencia de la zona sobre cada uno.',
+    scCurrent: 'Precio actual', scHigh: 'Precio alto de mercado', scMarket: 'Precio de mercado', scQuick: 'Precio competitivo', scSim: 'Su simulación',
+    scPrice: 'Precio de venta', scVs: 'Frente al mercado', scMore: 'Pide más que', scMoreV: '{k} de cada 10', scMoreAll: 'todas las similares', scMoreNone: 'ninguna', scTime: 'Tiempo habitual de venta', scFilter: 'Aparece en búsquedas hasta', scNet: 'Precio final probable',
+    scNote: '«Tiempo habitual de venta» sale de las viviendas similares de la zona retiradas (normalmente vendidas) en los últimos seis meses, agrupadas según su precio. «Precio final probable» aplica el margen de negociación habitual de la zona ({margin} %).',
+    scNoteNoMargin: '«Tiempo habitual de venta» sale de las viviendas similares de la zona retiradas (normalmente vendidas) en los últimos seis meses, agrupadas según su precio.',
+    searchLine: 'La mayoría de compradores filtran los portales por precio máximo. Con {price} € la vivienda solo aparece a quienes buscan hasta {band} € o más.',
+    searchLower: ' Con {below} € aparecería también a todos los que buscan hasta {below} €.',
+    abInLine: 'Con precio de mercado: retiradas en', abAbove: 'Más de un 10 % por encima: retiradas en', abStill: 'Sobrevaloradas aún en venta', abDaysSub: 'mediana de {n} viviendas ya retiradas, zona amplia', abStillSub: '{s} de {n#% vivienda|% viviendas}',
+    simFilter: 'Búsquedas hasta', simTime: 'Tiempo habitual de venta', simMore: 'Pide más que',
+    mapTitle: '¿Dónde están las viviendas similares?', mapNote: 'Su vivienda está en el centro. Los puntos más grandes son los más parecidos; los rellenos están en venta y los huecos se retiraron. Seleccione un punto para incluirlo o excluirlo del cálculo.',
+    mapScale: '{d} desde su vivienda', mapNoteView: 'Su vivienda está en el centro. Los puntos más grandes son los más parecidos; los rellenos están en venta y los huecos se retiraron.',
+    cDays: 'Días publicada', fltAll: 'Todas', fltActive: 'En venta', fltWithdrawn: 'Retiradas', sortHint: 'Seleccione el título de una columna para ordenar la tabla.',
+    sPlan: 'Próximos pasos', dPlan: 'Lo que proponemos, quién se encarga y cuándo lo revisaremos juntos.',
+    whoOwner: 'Decisión suya', whoAgency: 'Lo hacemos nosotros', whoBoth: 'Juntos',
+    faqTitle: 'Preguntas frecuentes', faqSub: 'Lo que suelen preguntarnos los propietarios sobre este informe.',
+    faq: [['¿De dónde salen estas cifras?', 'De los anuncios de viviendas similares de la zona, en venta o retirados en los últimos seis meses, en todos los portales principales (una vivienda anunciada varias veces cuenta una sola vez), y de las ventas recientes de la zona. Es un estudio de mercado, no una tasación.'],
+          ['¿Por qué se compara con precios de oferta y no con lo que vendió un vecino?', 'Una venta aislada puede ser excepcional. Ponderamos muchas viviendas similares, damos más peso a las más cercanas y parecidas, y ajustamos cada una a la superficie de su vivienda. Si alguna no le parece comparable, desmárquela y el precio de mercado se recalcula.'],
+          ['¿Bajar el precio significa perder dinero?', 'Lo que cuenta es el precio final de venta. Las viviendas que salen por encima del mercado tardan más en venderse y suelen cerrarse con un descuento mayor sobre su precio; un precio en línea con el mercado atrae más visitas y más margen para negociar.'],
+          ['¿Por qué importan los días sin contactos?', 'La mayoría de contactos llega en las primeras semanas. Cuando un anuncio pasa semanas sin interés nuevo, los compradores activos ya lo han visto y descartado: es el momento de revisar precio, presentación o visibilidad.'],
+          ['¿Puedo probar otros precios?', 'Sí. El simulador de precio de la sección {sim} muestra cómo quedaría cualquier precio frente al mercado, a cuántos compradores llegaría y cuánto tardaron en venderse viviendas similares.'],
+          ['¿Qué pasa ahora?', 'Su agente revisará este informe con usted, acordarán los próximos pasos y lo actualizaremos en la fecha de la próxima revisión.']],
     notPublished: 'No hay suficientes viviendas comparables fiables para publicar un análisis de precio de esta propiedad ({reason}). Su agente puede preparar una valoración personalizada.',
     footer: 'Elaborado por el {team} de {company} con los datos de mercado disponibles el {date}. Las cifras son orientativas y no constituyen una tasación.'
   }
@@ -183,8 +231,8 @@ var RECOMMENDATIONS = {
 /** Section paragraphs. Each function receives the report model and returns {headline, text}. */
 var SECTION_TEXTS = {
   intro: {
-    en: '{type} of {area} m² in {district}, {town}, listed for {price} € ({unit} €/m²). It has been on the market for {days} days and has received {leads} enquiries.',
-    es: '{type} de {area} m² en {district}, {town}, a la venta por {price} € ({unit} €/m²). Lleva {days} días publicada y ha recibido {leads} contactos.'
+    en: '{type} of {area} m² in {district}, {town}, listed for {price} € ({unit} €/m²). It has been on the market for {days} days and has received {leads}.',
+    es: '{type} de {area} m² en {district}, {town}, a la venta por {price} € ({unit} €/m²). Lleva {days} días publicada y ha recibido {leads}.'
   },
   visibility: {
     unpublished: { en: 'The property is not published on the main portal yet: it is invisible to most buyers searching online.',
@@ -198,30 +246,66 @@ var SECTION_TEXTS = {
   },
   leads: {
     none: { en: 'No enquiries yet.', es: 'Todavía no hay contactos.' },
-    some: { en: '{leads} enquiries, {top}% from {source}. The last one arrived {last} days ago.',
-            es: '{leads} contactos, el {top}% desde {source}. El último llegó hace {last} días.' },
+    some: { en: '{leads}, {top} % from {source}. The last one arrived {ago}.',
+            es: '{leads}, el {top} % desde {source}. El último llegó {ago}.' },
     silent: { en: ' After {last} days without new enquiries, we recommend reviewing price, presentation and visibility.',
               es: ' Tras {last} días sin contactos nuevos, recomendamos revisar precio, presentación y visibilidad.' }
   },
   comparables: {
-    en: 'The market price is based on {n} similar homes within {radius}: {active} currently for sale and {withdrawn} withdrawn recently. When the same home was advertised on several portals it has been counted only once ({dup} duplicate listings removed).',
-    es: 'El precio de mercado se basa en {n} viviendas similares en un radio de {radius}: {active} a la venta actualmente y {withdrawn} retiradas recientemente. Cuando una misma vivienda se anunciaba en varios portales, se ha contado una sola vez ({dup} anuncios duplicados descartados).'
+    en: 'The market price is based on {n} similar homes within {radius}: {active} currently for sale and {withdrawn} withdrawn recently. When the same home was advertised on several portals it has been counted only once ({dup#% duplicate listing removed|% duplicate listings removed}).',
+    es: 'El precio de mercado se basa en {n} viviendas similares en un radio de {radius}: {active} a la venta actualmente y {withdrawn} retiradas recientemente. Cuando una misma vivienda se anunciaba en varios portales, se ha contado una sola vez ({dup#% anuncio duplicado descartado|% anuncios duplicados descartados}).'
+  },
+  comparablesWithheld: {
+    en: 'We found {n} similar homes within {radius}: {active} currently for sale and {withdrawn} withdrawn recently ({dup#% duplicate listing removed|% duplicate listings removed}). They are not enough to publish a reliable market price, but they show what is competing with the home.',
+    es: 'Hemos encontrado {n} viviendas similares en un radio de {radius}: {active} a la venta actualmente y {withdrawn} retiradas recientemente ({dup#% anuncio duplicado descartado|% anuncios duplicados descartados}). No bastan para publicar un precio de mercado fiable, pero muestran con qué compite la vivienda.'
   },
   withdrawn: {
-    en: 'Comparable homes stayed on the market a median of {days} days. In {district}, homes closed on average {margin}% below their last asking price ({closings} closings).',
-    es: 'Las viviendas comparables estuvieron publicadas una mediana de {days} días. En {district}, las operaciones se cerraron de media un {margin}% por debajo del último precio publicado ({closings} cierres).',
+    en: 'Comparable homes stayed on the market a median of {days} days. In {district}, homes closed on average {margin} % below their last asking price ({closings#% closing|% closings}).',
+    es: 'Las viviendas comparables estuvieron publicadas una mediana de {days} días. En {district}, las operaciones se cerraron de media un {margin} % por debajo del último precio publicado ({closings#% cierre|% cierres}).',
     noClosings: { en: 'Comparable homes stayed on the market a median of {days} days. There are not enough recent closings in {district} to show a negotiation margin.',
                   es: 'Las viviendas comparables estuvieron publicadas una mediana de {days} días. No hay suficientes cierres recientes en {district} para mostrar un margen de negociación.' }
   },
   portal: {
     unpublished: { en: 'No portal activity: the property is not published.', es: 'Sin actividad en portales: la propiedad no está publicada.' },
-    trend: { en: 'In the last four weeks the listing was viewed {views} times, {trend} than in the previous four weeks, and received {contacts} e-mail contacts.',
-             es: 'En las últimas cuatro semanas el anuncio se vio {views} veces, {trend} que en las cuatro semanas anteriores, y recibió {contacts} contactos por e-mail.' },
+    trend: { en: 'In the last four weeks the listing was viewed {views#once|% times}, {trend} than in the previous four weeks, and received {contacts#% e-mail contact|% e-mail contacts}.',
+             es: 'En las últimas cuatro semanas el anuncio se vio {views#% vez|% veces}, {trend} que en las cuatro semanas anteriores, y recibió {contacts#% contacto|% contactos} por e-mail.' },
     more: { en: '{p} % more', es: 'un {p} % más' }, fewer: { en: '{p} % fewer', es: 'un {p} % menos' }, same: { en: 'about the same', es: 'casi igual' }
   },
   agent: {
-    en: '{agent} is in charge of this property. Since it was published, {leads} buyer enquiries have been answered, {exposes} brochures sent and {viewings} viewings organised.',
-    es: '{agent} se encarga de esta propiedad. Desde su publicación se han atendido {leads} contactos de compradores, enviado {exposes} dosieres y organizado {viewings} visitas.'
+    en: '{agent} is in charge of this property. Since it was published: {leads#% buyer enquiry answered|% buyer enquiries answered}, {exposes#% brochure sent|% brochures sent} and {viewings#% viewing organised|% viewings organised}.',
+    es: '{agent} se encarga de esta propiedad. Desde su publicación ha atendido {leads#% contacto|% contactos} de compradores, enviado {exposes#% dosier|% dosieres} y organizado {viewings#% visita|% visitas}.'
+  }
+};
+
+/** Owner-facing extras: strengths, next steps and the evidence on time to sell. */
+var OWNER_TEXTS = {
+  strengths: {
+    exclusive: { en: 'Only our agency advertises the home: buyers find a single, consistent listing.', es: 'Solo nuestra agencia anuncia la vivienda: los compradores encuentran un único anuncio coherente.' },
+    firstPosition: { en: 'Our listing appears first among the agencies advertising the home.', es: 'Nuestro anuncio aparece el primero entre las agencias que anuncian la vivienda.' },
+    priceCompetitive: { en: 'The price is in line with or below similar homes, a strong argument for buyers.', es: 'El precio está en línea o por debajo de viviendas similares, un argumento sólido para los compradores.' },
+    recentInterest: { en: 'There is recent interest: the last enquiry arrived {d} days ago.', es: 'Hay interés reciente: el último contacto llegó hace {d} días.' },
+    viewsUp: { en: 'Online views are up {p} % on the previous four weeks.', es: 'Las visitas online han subido un {p} % frente a las cuatro semanas anteriores.' },
+    viewings: { en: '{n} viewings have been organised so far.', es: 'Se han organizado {n} visitas presenciales hasta ahora.' },
+    brochures: { en: '{n} brochures have been sent to interested buyers.', es: 'Se han enviado {n} dosieres a compradores interesados.' }
+  },
+  plan: {
+    valuation: { en: 'Prepare a personalised valuation with your agent, as there are not enough comparable homes for an automatic one.', es: 'Preparar con su agente una valoración personalizada, ya que no hay suficientes viviendas comparables para una automática.' },
+    priceReview: { en: 'Review the asking price towards {target}, inside the market range where most buyers search.', es: 'Revisar el precio de venta hacia {target}, dentro del rango de mercado en el que busca la mayoría de compradores.' },
+    priceWatch: { en: 'Keep the price under review: if enquiries slow down, adjust it towards {target}.', es: 'Vigilar el precio: si los contactos se frenan, ajustarlo hacia {target}.' },
+    priceConfirm: { en: 'Confirm that the price is intentional: it is below similar homes and could leave money on the table.', es: 'Confirmar que el precio es intencionado: está por debajo de viviendas similares y podría dejar dinero sobre la mesa.' },
+    publish: { en: 'Publish the listing on the main portal so buyers searching online can find it.', es: 'Publicar el anuncio en el portal principal para que lo encuentren los compradores que buscan online.' },
+    visibility: { en: 'Improve the listing’s position on the main portal: today another agency appears first.', es: 'Mejorar la posición del anuncio en el portal principal: hoy aparece primero otra agencia.' },
+    presentation: { en: 'Refresh the presentation: new photos, a clearer description and a better listing package.', es: 'Renovar la presentación: fotos nuevas, una descripción más clara y un mejor tipo de anuncio.' },
+    followUp: { en: 'Call back {n#the buyer who has|the % buyers who have} shown interest with any news.', es: 'Volver a llamar con cualquier novedad {n#al comprador que se ha interesado|a los % compradores que se han interesado}.' },
+    review: { en: 'Review the results together on {date} with an updated report.', es: 'Revisar juntos los resultados el {date} con un informe actualizado.' }
+  },
+  absorption: {
+    en: 'Looking at a wider group of similar homes in this area (not only the closest comparables), those priced in line with the market left the market (usually sold) after a median of {inDays} days; those asking more than 10 % above it took {abDays} days.',
+    es: 'Si miramos un grupo más amplio de viviendas similares de esta zona (no solo las comparables más cercanas), las que tenían precio de mercado dejaron de anunciarse (normalmente vendidas) tras una mediana de {inDays} días; las que pedían más de un 10 % por encima tardaron {abDays} días.'
+  },
+  absorptionStill: {
+    en: ' {still} % of those overpriced homes are still for sale, against {inStill} % of the ones priced in line.',
+    es: ' El {still} % de esas viviendas sobrevaloradas sigue a la venta, frente al {inStill} % de las que tenían precio de mercado.'
   }
 };
 
@@ -231,18 +315,49 @@ var EMAIL_TEXTS = {
     form: { en: 'Market report {id} · {address}', es: 'Informe de mercado {id} · {address}' },
     sweep: { en: 'Market report {id} · {days} days without enquiries', es: 'Informe de mercado {id} · {days} días sin contactos' }
   },
-  greeting: { en: 'Hi {name},', es: 'Hola, {name}:' },
-  intro: {
-    form: { en: 'Please find attached the market report you requested for <b>{id}</b>. It opens in any browser; from there you can review the comparables, simulate prices and save it as PDF for the owner.',
-            es: 'Adjuntamos el informe de mercado que solicitaste para <b>{id}</b>. Se abre en cualquier navegador; desde ahí puedes revisar las comparables, simular precios y guardarlo en PDF para el propietario.' },
-    sweep: { en: '<b>{id}</b> has received no new enquiries in the last <b>{days} days</b>. We have prepared an updated market report so you can review its positioning with the owner.',
-             es: '<b>{id}</b> no ha recibido contactos nuevos en los últimos <b>{days} días</b>. Hemos preparado un informe de mercado actualizado para que puedas revisar su posicionamiento con el propietario.' }
+  preheader: {
+    form: { en: '{tier}: market report and talking points for the owner meeting.', es: '{tier}: informe de mercado y argumentos para la reunión con el propietario.' },
+    sweep: { en: '{days} days without enquiries. {tier}: updated report and talking points for the owner.', es: '{days} días sin contactos. {tier}: informe actualizado y argumentos para el propietario.' },
+    none: { en: 'Updated market report and next steps for the owner meeting.', es: 'Informe de mercado actualizado y próximos pasos para la reunión con el propietario.' }
   },
-  priceLine: { en: 'Price positioning: <b>{tier}</b>, {sign}{pct} % against a market reference of {ref} €/m² (confidence {conf}).',
-               es: 'Posicionamiento de precio: <b>{tier}</b>, {sign}{pct} % frente a una referencia de mercado de {ref} €/m² (confianza {conf}).' },
+  greeting: { en: 'Hi {name},', es: 'Hola, {name}:' },
+  greetingAnon: { en: 'Hello,', es: 'Hola:' },
+  intro: {
+    form: { en: 'Attached is the market report you requested for <b>{id}</b>. Below is a summary of its position and the points we suggest for the conversation with the owner.',
+            es: 'Te adjuntamos el informe de mercado que solicitaste para <b>{id}</b>. A continuación tienes un resumen de su posición y los argumentos que te proponemos para la conversación con el propietario.' },
+    sweep: { en: '<b>{id}</b> has received no new enquiries in the last <b>{days} days</b>. We have prepared an updated market report so you can review its positioning with the owner; the key points are below.',
+             es: '<b>{id}</b> no ha recibido contactos nuevos en los últimos <b>{days} días</b>. Hemos preparado un informe de mercado actualizado para que revises su posicionamiento con el propietario; abajo tienes lo esencial.' }
+  },
+  facts: { en: '{type} · {area} m² · {rooms#% bedroom|% bedrooms} · on the market for {days} days', es: '{type} · {area} m² · {rooms#% dormitorio|% dormitorios} · {days} días a la venta' },
+  kpi: {
+    price: { en: 'Asking price', es: 'Precio de venta' }, unit: { en: 'Asking €/m²', es: '€/m² pedido' },
+    market: { en: 'Market €/m²', es: '€/m² de mercado' }, leads: { en: 'Enquiries', es: 'Contactos' },
+    last: { en: 'last {ago}', es: 'el último {ago}' }, none: { en: 'none yet', es: 'ninguno aún' }, range: { en: 'range {lo}–{hi}', es: 'rango {lo}–{hi}' }
+  },
+  diagnosisTitle: { en: 'Diagnosis', es: 'Diagnóstico' },
+  diagnosisMeta: { en: '{sign}{pct} % vs market · {n#% comparable|% comparables} within {radius} · reliability {conf}', es: '{sign}{pct} % frente al mercado · {n#% comparable|% comparables} en {radius} · fiabilidad {conf}' },
+  proposalTitle: { en: 'Proposed asking price', es: 'Precio de venta propuesto' },
+  proposalSub: { en: '{diff} € less than today (−{pct} %) · inside the market range', es: '{diff} € menos que hoy (−{pct} %) · dentro del rango de mercado' },
   notPublished: { en: 'The price analysis is not included this time: {reason}. Everything else in the report is up to date.',
                   es: 'Esta vez el informe no incluye el análisis de precio: {reason}. El resto del informe está actualizado.' },
-  closing: { en: 'For any question about the figures, reply to this e-mail or contact {support}.<br><br>Kind regards,<br>{team}',
-             es: 'Para cualquier duda sobre las cifras, responde a este correo o escribe a {support}.<br><br>Un saludo,<br>{team}' },
+  pointsTitle: { en: 'Talking points for the owner', es: 'Argumentos para el propietario' },
+  points: {
+    range: { en: 'Similar homes nearby ask between {lo} and {hi} €/m²; this one asks {unit} €/m².', es: 'Las viviendas similares de la zona piden entre {lo} y {hi} €/m²; esta pide {unit} €/m².' },
+    target: { en: 'Around {target} the home would sit inside the market range, where most buyers are searching.', es: 'En torno a {target} la vivienda quedaría dentro del rango de mercado, donde busca la mayoría de compradores.' },
+    absorption: { en: 'In this area, homes priced in line left the market in a median of {inDays} days; those more than 10 % above took {abDays} days.', es: 'En esta zona, las viviendas con precio de mercado salieron del mercado en una mediana de {inDays} días; las que pedían más de un 10 % por encima tardaron {abDays} días.' },
+    margin: { en: 'Homes in {district} closed on average {margin} % below their last asking price: the asking price is not the selling price.', es: 'En {district} las operaciones se cerraron de media un {margin} % por debajo del último precio publicado: el precio publicado no es el precio de venta.' },
+    search: { en: 'At {below} € it would also appear to buyers searching “up to {below} €”.', es: 'Con {below} € aparecería también a los compradores que buscan «hasta {below} €».' },
+    silent: { en: '{days} days without new enquiries: the active buyers have already seen it and decided not to call.', es: '{days} días sin contactos nuevos: los compradores activos ya la han visto y han decidido no llamar.' },
+    strength: { en: 'What is working: {s}', es: 'Lo que funciona: {s}' }
+  },
+  planTitle: { en: 'Proposed next steps', es: 'Próximos pasos propuestos' },
+  who: { owner: { en: 'Owner decides', es: 'Decide el propietario' }, agency: { en: 'Agency', es: 'Agencia' }, both: { en: 'Together', es: 'Juntos' } },
+  howTitle: { en: 'Using the attached report', es: 'Cómo usar el informe adjunto' },
+  how: { en: 'Open the attachment in any browser, also on a phone. Untick comparables you do not agree with and every figure recalculates; the simulator shows the effect of any price. Switch language with EN/ES and use “Save as PDF” to send it to the owner.',
+         es: 'Abre el adjunto en cualquier navegador, también en el móvil. Si no estás de acuerdo con alguna comparable, desmárcala y todas las cifras se recalculan; el simulador muestra el efecto de cualquier precio. Cambia de idioma con EN/ES y usa «Guardar en PDF» para enviárselo al propietario.' },
+  closing: { en: 'For any question about the figures, reply to this e-mail or write to {support}.', es: 'Para cualquier duda sobre las cifras, responde a este correo o escribe a {support}.' },
+  signoff: { en: 'Kind regards,', es: 'Un saludo,' },
+  confidential: { en: 'Internal e-mail for {company} staff. The talking points are for your meeting; the attached report is the document to share with the owner. Figures from public listings and our own data on {date}.',
+                  es: 'Correo interno para el equipo de {company}. Los argumentos son para tu reunión; el informe adjunto es el documento para compartir con el propietario. Cifras de anuncios públicos y datos propios a {date}.' },
   testBanner: { en: 'TEST MODE · original recipients: {to} · cc: {cc}', es: 'MODO PRUEBA · destinatarios originales: {to} · cc: {cc}' }
 };

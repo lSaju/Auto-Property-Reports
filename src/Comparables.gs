@@ -29,6 +29,9 @@ var ENGINE = {
   SIMILARITY_THRESHOLD: 0.55, RELAXED_THRESHOLDS: [0.45, 0.35, 0.25],
   TARGET_EFFECTIVE_N: 25, MIN_COMPARABLES: 8, MIN_SAMPLE_ELASTICITY: 25,
   K_NEIGHBOURS: 20, TAIL_CUT: 0.10, OUTLIER_Z: 3.5,
+  // Hard limit on top of the statistical one: a home asking 35 % more (or 26 % less) per m² than the typical one around
+  // is a different product (new build, luxury finish, ruin) or a typo, and an appraiser would set it aside too.
+  MAX_LOG_DEV: 0.30,
   AREA_LIMIT_PUBLISH: 500, AREA_LIMIT_HOUSE: 300,
   // Duplicate detection in the market feed
   MERGE_DIST_M: 40, MERGE_AREA_TOL: 0.03, MERGE_OVERLAP_DAYS: 15, MERGE_SAME_PRICE_DIST_M: 150,
@@ -42,7 +45,8 @@ var NO_ANALYSIS_REASONS = {
   small_sample: { en: 'too few comparable homes', es: 'muy pocas viviendas comparables' },
   no_weights: { en: 'no home is similar enough', es: 'ninguna vivienda es suficientemente parecida' },
   small_after_outliers: { en: 'too few homes after removing outlier prices', es: 'muy pocas viviendas tras descartar precios atípicos' },
-  no_reference: { en: 'the reference price could not be computed', es: 'no se pudo calcular el precio de referencia' }
+  no_reference: { en: 'the reference price could not be computed', es: 'no se pudo calcular el precio de referencia' },
+  no_price: { en: 'the listing has no asking price or surface area', es: 'el anuncio no tiene precio o superficie informados' }
 };
 
 // ---------------------------------------------------------------------------
@@ -60,7 +64,7 @@ function marketToComparables_(rows) {
     return {
       id: String(r.market_id), forSubject: String(r.subject_id),
       portalAdId: isBlank_(r.portal_ad_id) ? '' : String(r.portal_ad_id),
-      url: active ? (r.portal_ad_id && portalActive ? 'https://portal.example/listing/' + r.portal_ad_id : (r.listing_url || '')) : '',
+      url: active ? (r.portal_ad_id && portalActive ? 'https://portal.example/listing/' + encodeURIComponent(r.portal_ad_id) : safeUrl_(r.listing_url)) : '',
       type: r.type, subtype: r.subtype || '', condition: r.condition || '',
       area: area, price: num_(r.price), unitPrice: num_(r.price_per_sqm),
       lat: num_(r.lat), lon: num_(r.lon), rooms: num_(r.bedrooms), baths: num_(r.bathrooms),
@@ -221,15 +225,18 @@ function computeWeights_(subject, cands, threshold) {
   };
 }
 
-/** Outliers: robust z-score (MAD) of log price per m² inside the weighted neighbourhood. */
+/** Outliers: robust z-score (MAD) of log price per m² inside the weighted neighbourhood, plus a hard band (MAX_LOG_DEV). */
 function dropOutliers_(cands, w) {
   var idx = [], logs = [];
   cands.forEach(function (c, i) { if (w[i] > 0 && c.unitPrice > 0) { idx.push(i); logs.push(Math.log(c.unitPrice)); } });
   if (logs.length < 5) return w;
   var med = median_(logs), mad = median_(logs.map(function (x) { return Math.abs(x - med); }));
-  if (!isNum_(mad) || mad === 0) return w;
+  if (!isNum_(mad) || mad === 0) mad = 1e-9;
   var out = w.slice();
-  idx.forEach(function (i, j) { if (Math.abs(0.6745 * (logs[j] - med) / mad) > ENGINE.OUTLIER_Z) out[i] = 0; });
+  idx.forEach(function (i, j) {
+    var d = Math.abs(logs[j] - med);
+    if (d > ENGINE.MAX_LOG_DEV || 0.6745 * d / mad > ENGINE.OUTLIER_Z) out[i] = 0;
+  });
   return out;
 }
 
@@ -320,6 +327,16 @@ function analyseProperty_(subject, candidates) {
 
   var ref = referencePrice_(subject, cands, w);
   if (!ref) return { ok: false, reason: 'no_reference' };
+  // Second look with the market price known: a comparable whose size-adjusted €/m² is outside the hard band around it
+  // is set aside and the market price is computed again without it (once: the band is wide, it does not cascade).
+  var w2 = w.map(function (x, k) {
+    return x > 0 && Math.abs(Math.log(adjustedUnitPrice_(cands[k], area, ref.elasticity) / ref.m2Median)) > ENGINE.MAX_LOG_DEV ? 0 : x;
+  });
+  if (positive(w2) < positive(w)) {
+    if (positive(w2) < ENGINE.MIN_COMPARABLES) return { ok: false, reason: 'small_after_outliers' };
+    w = w2; ref = referencePrice_(subject, cands, w);
+    if (!ref) return { ok: false, reason: 'no_reference' };
+  }
   var conf = confidence_(subject, cands, w, ref);
   if (threshold < ENGINE.SIMILARITY_THRESHOLD) {   // relaxed similarity: be more cautious
     conf.relaxedThreshold = threshold;

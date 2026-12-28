@@ -17,11 +17,13 @@ const gauss = () => { let u = 0, v = 0; while (!u) u = rnd(); while (!v) v = rnd
 const iso = ms => new Date(ms).toISOString().slice(0, 10);
 const r2 = x => Math.round(x * 100) / 100;
 
-// Fictitious coastal area: three towns, each with districts and a price level
+// Fictitious coastal area: five towns, each with districts and a price level
 const TOWNS = [
-  { town: 'Puerto Lirio', lat: 39.9000, lon: 1.6200, districts: [['Old Harbour', 1.18], ['Marina', 1.32], ['Las Dunas', 0.95]] },
+  { town: 'Puerto Lirio', lat: 39.9000, lon: 1.6200, districts: [['Puerto Viejo', 1.14], ['Marina', 1.24], ['Las Dunas', 0.98]] },
   { town: 'Altamar', lat: 39.9600, lon: 1.7100, districts: [['Mirador', 1.05], ['Centro', 0.92], ['Pinares', 1.10]] },
   { town: 'Vallesol', lat: 40.0400, lon: 1.5600, districts: [['Huerta', 0.78], ['Ermita', 0.84]] },
+  { town: 'Cala Serena', lat: 39.9300, lon: 1.7900, districts: [['Playa', 1.26], ['Casco Antiguo', 1.06], ['Los Almendros', 0.95]] },
+  { town: 'Monteluz', lat: 40.0100, lon: 1.6700, districts: [['Parque', 0.98], ['Estación', 0.89], ['Colinas', 1.12]] },
 ];
 const BASE = { flat: 3150, house: 2750, country: 2050 };
 const SUBTYPES = { flat: ['apartment', 'apartment', 'apartment', 'penthouse', 'duplex', 'studio'], house: ['detached', 'detached', 'semi-detached', 'terraced'], country: ['country house'] };
@@ -30,27 +32,43 @@ const AREA = { flat: [55, 160], house: [130, 380], country: [180, 520] };
 const SOURCES = ['Portal A', 'Portal B', 'Portal C', 'Agency websites'];
 const STREETS = ['Calle del Faro', 'Avenida de las Gaviotas', 'Calle Coral', 'Paseo de la Brisa', 'Calle Salinas', 'Camino del Olivar', 'Calle Mistral', 'Plaza de la Concha', 'Calle Velero', 'Camino de la Ermita'];
 
+/** Centre of a district: on a ring 1.6 km around the town centre, so neighbouring districts do not overlap. */
+function districtCentre(t, di) {
+  const a = 2 * Math.PI * di / t.districts.length + t.lat * 100, d = 1600;
+  return [t.lat + d * Math.cos(a) / 111000, t.lon + d * Math.sin(a) / (111000 * Math.cos(t.lat * Math.PI / 180))];
+}
+// How far from the district centre each type is spread (flats in the urban core, country homes far out)
+const SPREAD = { flat: 800, house: 1600, country: 3200 };
 function offset(lat, lon, maxM) { const d = Math.sqrt(rnd()) * maxM, a = rnd() * 2 * Math.PI; return [lat + (d * Math.cos(a)) / 111000, lon + (d * Math.sin(a)) / (111000 * Math.cos(lat * Math.PI / 180))]; }
+/** Asking price per m² = fair value x noise; returns the price and how far it sits from the fair value (log). */
 function unitPrice(type, factor, area, cond) {
   const condF = cond === 'new' ? 1.12 : cond === 'renovate' ? 0.82 : 1;
   const ref = { flat: 95, house: 240, country: 330 }[type];
-  return BASE[type] * factor * condF * Math.pow(area / ref, -0.16) * Math.exp(gauss() * 0.11);
+  // Listings of the same kind in the same district rarely ask more than ±15-20 % from each other per m²
+  const noise = gauss() * 0.075;
+  return { price: BASE[type] * factor * condF * Math.pow(area / ref, -0.16) * Math.exp(noise), noise };
 }
 
 // ---------------- Market feed (every listing of every agency in the area) ----------------
 const market = [];
 let mid = 500000;
-for (const t of TOWNS) for (const [district, factor] of t.districts) {
-  const [dlat, dlon] = offset(t.lat, t.lon, 2500);
+for (const t of TOWNS) t.districts.forEach(([district, factor], di) => {
+  const [dlat, dlon] = districtCentre(t, di);
   for (const type of ['flat', 'flat', 'flat', 'house', 'country']) {
     const n = type === 'flat' ? 24 : type === "house" ? 40 : 14;
     for (let i = 0; i < n; i++) {
-      const [lat, lon] = offset(dlat, dlon, type === 'flat' ? 1800 : 4500);
+      const [lat, lon] = offset(dlat, dlon, SPREAD[type]);
       const area = Math.round(AREA[type][0] + rnd() * (AREA[type][1] - AREA[type][0]));
       const cond = pick(CONDITIONS);
-      const ppsqm = unitPrice(type, factor, area, cond);
-      const active = rnd() < 0.56;
-      const dom = Math.round(20 + rnd() * 260);
+      // About a quarter of the market is overpriced (typically 7-25 %): those listings stay longer and are more often still
+      // for sale. That is the relationship the report shows owners ("homes priced like yours took N days to sell").
+      const over = rnd() < 0.27 ? 1.07 + rnd() * 0.18 : 1;
+      const up = unitPrice(type, factor, area, cond);
+      const ppsqm = up.price * over;
+      const dev = Math.log(over) + 0.8 * up.noise;
+      const active = rnd() < 0.48 + 0.4 * Math.min(Math.max(dev, 0), 0.25) / 0.25;
+      const fullDom = Math.round(Math.min(Math.max(58 * Math.exp(3.4 * Math.max(dev, -0.1)) * Math.exp(gauss() * 0.32), 12), 480));
+      const dom = active ? Math.max(5, Math.round(fullDom * (0.35 + rnd() * 0.75))) : fullDom;
       const end = active ? null : iso(T0 - Math.round(rnd() * 250) * DAY);   // some older than 6 months: filtered out
       const rec = {
         market_id: 'MF' + (mid++), town: t.town, district, type, subtype: pick(SUBTYPES[type]), condition: cond,
@@ -72,15 +90,16 @@ for (const t of TOWNS) for (const [district, factor] of t.districts) {
       if (rnd() < 0.08) market.push({ ...rec, market_id: 'MF' + (mid++), lat: +(lat + 0.00008).toFixed(6), price: Math.round(rec.price * 1.004 / 1000) * 1000, sources: 'Portal B', listings: 1, portal_ad_id: null, portal_state: null });
     }
   }
-}
+});
 
 // ---------------- Our portfolio (the properties reports are about) ----------------
 const AGENTS = [
   ['Lucía Navarro', 'lucia.navarro', 'Puerto Lirio', 'Coast'], ['Hugo Serrano', 'hugo.serrano', 'Puerto Lirio', 'Coast'],
   ['Noa Ferrer', 'noa.ferrer', 'Altamar', 'Hills'], ['Irene Campos', 'irene.campos', 'Altamar', 'Hills'],
-  ['Diego Molina', 'diego.molina', 'Vallesol', 'Inland'],
+  ['Diego Molina', 'diego.molina', 'Vallesol', 'Inland'], ['Sara Gil', 'sara.gil', 'Cala Serena', 'Coast'],
+  ['Pablo Ruiz', 'pablo.ruiz', 'Monteluz', 'Inland'], ['Elena Soto', 'elena.soto', 'Cala Serena', 'Coast'],
 ];
-const LEADS = { Coast: 'raul.ortega', Hills: 'marta.vidal', Inland: 'raul.ortega' };
+const LEADS = { Coast: 'raul.ortega', Hills: 'marta.vidal', Inland: 'ines.prado' };
 const MAIL = u => u + '@brisahomes.example';
 
 // [id, townIdx, districtIdx, type, area, rooms, baths, pricing vs market, daysSinceLastLead, agentIdx, published, lang, mandate]
@@ -93,14 +112,56 @@ const SPEC = [
   ['BH-1150', 1, 1, 'flat', 76, 2, 1, 1.00, 5, 2, false, 'en', 'open'],
   ['BH-1166', 0, 2, 'flat', 69, 2, 1, 1.08, 20, 0, true, 'en', 'open'],
   ['BH-1181', 2, 0, 'house', 205, 4, 2, 0.97, 45, 4, true, 'es', 'exclusive'],
+  ['BH-1196', 3, 0, 'flat', 88, 2, 2, 1.22, 91, 5, true, 'es', 'open'],
+  ['BH-1204', 3, 1, 'house', 180, 4, 3, 1.11, 12, 7, true, 'en', 'open'],
+  ['BH-1217', 3, 2, 'flat', 72, 2, 1, 0.88, 3, 5, true, 'en', 'exclusive'],
+  ['BH-1225', 4, 0, 'flat', 102, 3, 2, 1.04, 61, 6, true, 'es', 'open'],
+  ['BH-1238', 4, 1, 'flat', 64, 1, 1, 1.35, 121, 6, true, 'es', 'open'],
+  ['BH-1249', 4, 2, 'house', 260, 5, 3, 1.14, 33, 6, true, 'en', 'open'],
+  ['BH-1253', 0, 1, 'flat', 135, 3, 2, 1.19, 20, 1, true, 'en', 'exclusive'],
+  ['BH-1262', 1, 0, 'house', 210, 4, 3, 1.02, 7, 3, true, 'es', 'exclusive'],
+  ['BH-1270', 2, 0, 'flat', 90, 3, 1, 1.12, 50, 4, true, 'es', 'open'],
+  ['BH-1284', 0, 2, 'house', 150, 3, 2, 0.96, 2, 0, true, 'en', 'exclusive'],
+  ['BH-1291', 3, 0, 'flat', 115, 3, 2, 1.06, 26, 7, true, 'es', 'open'],
+  ['BH-1305', 1, 2, 'flat', 95, 3, 2, 1.17, 31, 3, true, 'en', 'open'],
+  ['BH-1312', 4, 0, 'country', 340, 5, 3, 1.09, 18, 6, true, 'es', 'open'],
+  ['BH-1326', 2, 1, 'flat', 58, 1, 1, 0.99, 0, 4, false, 'es', 'open'],
+  ['BH-1334', 3, 1, 'flat', 82, 2, 1, 1.25, 61, 5, true, 'en', 'open'],
+  ['BH-1347', 1, 1, 'house', 190, 4, 2, 1.07, 40, 2, true, 'es', 'exclusive'],
 ];
+
+// The rest of the portfolio (up to PORTFOLIO_SIZE), generated with its own seed so the hand-written cases above
+// keep their figures. None of them lands on a sweep day, so the daily run stays the one documented in the README.
+const PORTFOLIO_SIZE = 120;
+{
+  let s2 = 990011;
+  const r2n = () => { s2 = (s2 * 16807) % 2147483647; return s2 / 2147483647; };
+  const AGENTS_BY_TOWN = [[0, 1], [2, 3], [4], [5, 7], [6]];
+  const isSweepDay = d => d === 20 || (d > 20 && (d - 1) % 30 === 0);
+  for (let k = 0; SPEC.length < PORTFOLIO_SIZE; k++) {
+    const ti = Math.floor(r2n() * TOWNS.length), di = Math.floor(r2n() * TOWNS[ti].districts.length);
+    const type = r2n() < 0.68 ? 'flat' : r2n() < 0.8 ? 'house' : 'country';
+    const area = Math.round(type === 'flat' ? 50 + r2n() * 105 : type === 'house' ? 120 + r2n() * 220 : 180 + r2n() * 300);
+    const rooms = Math.max(1, Math.round(area / (type === 'flat' ? 32 : 48)));
+    const baths = Math.max(1, Math.round(area / 70));
+    // How owners price in real life: a few slightly below the market, about a quarter in line, most of them above it
+    const u = r2n();
+    const over = Math.round((u < 0.08 ? 0.93 + r2n() * 0.05 : u < 0.35 ? 0.98 + r2n() * 0.08 : 1.06 + r2n() * 0.26) * 100) / 100;
+    let quiet = Math.floor(r2n() * 140); if (isSweepDay(quiet)) quiet++;
+    const agents = AGENTS_BY_TOWN[ti];
+    SPEC.push(['BH-' + (1400 + k * 7), ti, di, type, area, rooms, baths, over, quiet, agents[Math.floor(r2n() * agents.length)],
+      r2n() > 0.08, r2n() < 0.55 ? 'es' : 'en', r2n() < 0.35 ? 'exclusive' : 'open']);
+  }
+}
 
 const properties = [], leads = [], positioning = [], weekly = [];
 for (const [id, ti, di, type, area, rooms, baths, over, daysNoLead, ai, published, lang, mandate] of SPEC) {
   const t = TOWNS[ti], [district, factor] = t.districts[di];
-  const [lat, lon] = offset(t.lat, t.lon, 1500);
+  const [clat, clon] = districtCentre(t, di);
+  const [lat, lon] = offset(clat, clon, SPREAD[type] * 0.8);
   const fair = BASE[type] * factor * Math.pow(area / ({ flat: 95, house: 240, country: 330 }[type]), -0.16);
-  const price = Math.round(fair * over * area / 5000) * 5000;
+  // Asking prices in the feed sit a few % above fair value (part of the market is overpriced): "over" is measured against that level
+  const price = Math.round(fair * 1.04 * over * area / 5000) * 5000;
   const [agent, user, , team] = AGENTS[ai];
   const publishedDays = Math.max(daysNoLead + 40 + Math.round(rnd() * 120), 60);
   const p = {
@@ -136,8 +197,12 @@ for (const [id, ti, di, type, area, rooms, baths, over, daysNoLead, ai, publishe
 // ---------------- Closings: listing price vs deed price, per zone ----------------
 const closings = [];
 for (const t of TOWNS) for (const [district] of t.districts) {
-  const n = 2 + Math.floor(rnd() * 9);
-  for (let i = 0; i < n; i++) { const lp = Math.round((180 + rnd() * 600)) * 1000; closings.push({ town: t.town, district, listing_price: lp, deed_price: Math.round(lp * (1 - 0.02 - rnd() * 0.09) / 1000) * 1000 }); }
+  const n = 2 + Math.floor(rnd() * 14);
+  for (let i = 0; i < n; i++) {
+    // Overpriced listings close further below their last asking price
+    const lp = Math.round((180 + rnd() * 600)) * 1000, over = rnd() < 0.3 ? rnd() * 0.12 : 0;
+    closings.push({ town: t.town, district, listing_price: lp, deed_price: Math.round(lp * (1 - 0.02 - over - rnd() * 0.05) / 1000) * 1000 });
+  }
 }
 
 // ---------------- Pending requests in the request form ----------------
@@ -147,6 +212,9 @@ const requests = [
   { timestamp: '2026-12-06 18:30', status: 'Pending', agent_email: MAIL('irene.campos'), office: 'Altamar', team: 'Hills', property_id: 'BH-1120', language: 'Español', reason: 'Exclusive mandate renewal' },
   { timestamp: '2026-12-07 08:12', status: 'Pending', agent_email: MAIL('diego.molina'), office: 'Vallesol', team: 'Inland', property_id: 'BH-1135', language: 'Español', reason: 'Owner asks for market data' },
   { timestamp: '2026-12-07 08:47', status: 'Pending', agent_email: MAIL('noa.ferrer'), office: 'Altamar', team: 'Hills', property_id: 'BH-1150', language: 'English', reason: 'New listing' },
+  { timestamp: '2026-12-07 08:51', status: 'Pending', agent_email: MAIL('elena.soto'), office: 'Cala Serena', team: 'Coast', property_id: 'BH-1204', language: 'English', reason: 'Owner meeting on Friday' },
+  { timestamp: '2026-12-07 08:55', status: 'Pending', agent_email: MAIL('pablo.ruiz'), office: 'Monteluz', team: 'Inland', property_id: 'BH-1249', language: 'Español', reason: 'Price review with the owner' },
+  { timestamp: '2026-12-07 08:58', status: 'Pending', agent_email: MAIL('sara.gil'), office: 'Cala Serena', team: 'Coast', property_id: 'BH-1217', language: 'English', reason: 'Owner asks whether to raise the price' },
 ];
 
 const data = { generated_for: TODAY, properties, leads, positioning, weekly, market, closings, requests };

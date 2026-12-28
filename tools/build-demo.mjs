@@ -4,9 +4,10 @@
 //   demo/index.html      the entry page: what this is, where to look, the reports, the e-mails and the daily run
 // Open demo/index.html with a double click or publish the folder on GitHub Pages.
 // Usage: node tools/build-demo.mjs
-import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { loadGas, runDaily, tabObjects } from './load-gas.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,20 +43,25 @@ const badge = s => `<span class="st"><i style="background:${STATUS[String(s).toL
 const LOGO = '<svg viewBox="0 0 40 40" aria-hidden="true"><rect x=".5" y=".5" width="39" height="39" fill="none" stroke="#fff" stroke-opacity=".7"/><path d="M9 24c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0" fill="none" stroke="#d9c6a5" stroke-width="1.4"/><path d="M9 18c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0" fill="none" stroke="#fff" stroke-width="1.4"/></svg>';
 const run = runLog[0] || {};
 const featured = reports.find(r => r.property_id === 'BH-1043') || reports[0];
+// Links to GitHub (GitHub Pages would download .gs files and has no folder listings)
+const GH = 'https://github.com/lSaju/Auto-Property-Reports/';
+const TESTS = (readFileSync(join(ROOT, 'tests', 'run.mjs'), 'utf8').match(/^\s*test\(/gm) || []).length;
 const REPO = [
-  ['README.md', '../README.md', 'Overview, impact and how it works'],
-  ['docs/ARCHITECTURE.md', '../docs/ARCHITECTURE.md', 'Daily run, criteria, data schema, deployment'],
-  ['src/Comparables.gs', '../src/Comparables.gs', 'Comparables engine (market price per m² and reliability)'],
-  ['src/Analysis.gs', '../src/Analysis.gs', 'Rules that write each paragraph and the recommendation'],
-  ['src/Pipeline.gs', '../src/Pipeline.gs', 'Daily run: requests, sweep, batches, outbox, run log'],
-  ['src/Email.gs', '../src/Email.gs', 'Recipients and e-mail body'],
-  ['src/ReportClient.html', '../src/ReportClient.html', 'Interactive report: simulator, recalculation, language'],
-  ['n8n/', '../n8n/', 'Workflows that send the e-mails and import portal data'],
-  ['tests/run.mjs', '../tests/run.mjs', '42 automated tests'],
+  ['README.md', GH + '#readme', 'Overview, impact and how it works'],
+  ['docs/ARCHITECTURE.md', GH + 'blob/main/docs/ARCHITECTURE.md', 'Daily run, criteria, data schema, deployment'],
+  ['src/Comparables.gs', GH + 'blob/main/src/Comparables.gs', 'Comparables engine (market price per m² and reliability)'],
+  ['src/Analysis.gs', GH + 'blob/main/src/Analysis.gs', 'Rules that write each paragraph, the evidence and the next steps'],
+  ['src/Pipeline.gs', GH + 'blob/main/src/Pipeline.gs', 'Daily run: requests, sweep, batches, recovery, outbox, run log'],
+  ['src/Email.gs', GH + 'blob/main/src/Email.gs', 'Recipients, e-mail body and talking points for the agent'],
+  ['src/ReportClient.html', GH + 'blob/main/src/ReportClient.html', 'Interactive report: scenarios, simulator, map, recalculation'],
+  ['n8n/', GH + 'tree/main/n8n', 'Workflows that send the e-mails and import portal data'],
+  ['tests/run.mjs', GH + 'blob/main/tests/run.mjs', TESTS + ' automated tests'],
 ];
 
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%2317324a'/%3E%3Cpath d='M9 24c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0' fill='none' stroke='%23d9c6a5' stroke-width='2'/%3E%3Cpath d='M9 18c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
 <title>Brisa Homes · Automated market reports · Demo</title>
 <meta name="description" content="Interactive demo of an automated market-report system for a real-estate agency: open a sample owner report, the e-mails agents receive and the daily run that produces them. Fictitious data.">
 <style>
@@ -156,32 +162,32 @@ footer{max-width:1160px;margin:0 auto;padding:0 28px 40px;display:flex;justify-c
 <div><p class="eyebrow">Automated market reports for a real-estate agency</p>
 <h1 id="what">Every morning, each property that needs it gets a clear market report</h1>
 <p>The system decides which properties need attention (an agent asked for it, or the listing has had no enquiries for 20, 31, 61… days), compares each one with similar homes nearby, and writes a report the owner can understand: is the price right, is there interest, is the listing visible, and what to do next.</p>
-<p>The report is e-mailed to the agent automatically, ready to share with the owner.</p></div>
+<p>Each report shows the owner, with evidence from their own area, what would happen at other prices: how many similar homes ask less, how long homes priced like theirs took to sell and which buyer searches they appear in. The agent receives it by e-mail with talking points for the conversation.</p></div>
 <div class="facts">
   <div class="fact"><div class="v">${reports.length}</div><div class="l">Reports in this run</div></div>
   <div class="fact"><div class="v">${run.form_jobs ?? 0} + ${run.sweep_jobs ?? 0}</div><div class="l">Requested + automatic</div></div>
-  <div class="fact"><div class="v">8</div><div class="l">Sections per report</div></div>
+  <div class="fact"><div class="v">${idx.raw.properties.length}</div><div class="l">Properties monitored</div></div>
   <div class="fact"><div class="v">EN · ES</div><div class="l">Languages</div></div>
 </div></section>
 
 <h2 id="start">Start here</h2><p class="sub">Three things to look at, in order. Each takes about a minute.</p>
 <div class="start">
   <a class="card" href="reports/${esc(featured.file_name)}" target="_blank"><div class="step">1</div><h3>Read a report as the owner sees it</h3>
-    <p>A flat priced well above the market. Start with “At a glance”, then try the price simulator and untick a comparable home to see the market price recalculate.</p><span class="go">Open sample report →</span><span class="who">Best for everyone</span></a>
+    <p>A flat priced well above the market. Start with “At a glance”, then section 5, “What would happen at other prices?”. Move the price simulator, and click a home on the map to leave it out and see the market price recalculate.</p><span class="go">Open sample report →</span><span class="who">Best for everyone</span></a>
   <a class="card" href="#emails"><div class="step">2</div><h3>See the e-mail the agent receives</h3>
     <p>Each report arrives by e-mail with the key figures and the report attached. Some are requested by agents; others are sent automatically when a listing stalls.</p><span class="go">View e-mails ↓</span><span class="who">Best for business readers</span></a>
   <a class="card" href="#run"><div class="step">3</div><h3>See how the daily run works</h3>
     <p>The request form before and after, the outbox read by the mailer, the run log with its cost, and the execution log.</p><span class="go">View the daily run ↓</span><span class="who">Best for technical readers</span></a>
 </div>
 
-<h2 id="reports">All reports from this run</h2><p class="sub">Seven properties, each in a different situation. Open any of them; they also work offline and print to PDF.</p>
+<h2 id="reports">All reports from this run</h2><p class="sub">${reports.length} of the ${idx.raw.properties.length} properties in the portfolio needed a report today, each in a different situation. Open any of them; they also work offline and print to PDF.</p>
 <div class="gallery">${reports.map(r => `<article class="rep"><div class="head"><div class="id">${esc(r.property_id)} · ${esc(r.lang.toUpperCase())}</div><div class="addr">${esc(r.m.property.address)}</div><div class="loc">${esc(r.m.property.district)}, ${esc(r.m.property.town)} · ${esc(r.m.property.area)} m²</div></div>
 <div class="body"><div class="tier"><i style="background:${r.color}"></i>${esc(r.tier)}</div><div class="dev">${esc(r.dev)}</div><p class="rec">${esc(r.rec)}</p><div class="why">${esc(r.why)}</div></div>
 <div class="foot"><a class="btn primary" href="reports/${esc(r.file_name)}" target="_blank">Open report</a><button class="btn" data-mail="${r.i}">See e-mail</button></div></article>`).join('')}</div>
 
 <h2 id="emails">E-mails sent to agents</h2><p class="sub">One e-mail per report, written by Apps Script into an outbox and sent by n8n through Gmail. Select one to preview it.</p>
 <div class="mailbox"><div class="list">${outbox.map((r, i) => `<button data-i="${i}" class="${i ? '' : 'on'}"><div class="k">${r.kind === 'sweep' ? 'Automatic · no enquiries' : 'Requested by agent'} · ${esc(r.lang.toUpperCase())}</div><div class="s">${esc(r.subject)}</div><div class="t">To ${esc(r.to)}</div></button>`).join('')}</div>
-<div class="viewer"><div class="hdrs" id="hdr"></div><iframe id="mail" title="E-mail preview"></iframe></div></div>
+<div class="viewer"><div class="hdrs" id="hdr"></div><iframe id="mail" title="E-mail preview" sandbox></iframe></div></div>
 
 <h2 id="run">The daily run</h2><p class="sub">What happens at 9:00 every morning, and what it leaves behind.</p>
 <div class="flow">
@@ -208,7 +214,7 @@ ${table(runLog, Object.keys(run), {}, ['form_jobs', 'sweep_jobs', 'reports', 'er
 <h3 class="mini">Execution log</h3><p class="mini">What Apps Script writes to its log during the run.</p>
 <pre>${esc(ctx.LOG_LINES_.join('\n'))}</pre>
 
-<h2 id="code">Where things are in the code</h2><p class="sub">For technical reviewers and AI assistants. A plain-text map is also in <a href="../llms.txt">llms.txt</a>.</p>
+<h2 id="code">Where things are in the code</h2><p class="sub">For technical reviewers and AI assistants. A plain-text map is also in <a href="${GH}blob/main/llms.txt">llms.txt</a>.</p>
 <div class="map">${REPO.map(([name, href, what]) => `<a href="${href}"><code>${esc(name)}</code><span>${esc(what)}</span></a>`).join('')}</div>
 </main>
 <footer><span>Brisa Homes is a fictitious company. All names, addresses and figures are invented.</span><span>© 2026 Jon Ander Iglesias</span></footer>
@@ -222,5 +228,8 @@ document.querySelector('.list').addEventListener('click',ev=>{const b=ev.target.
 document.querySelectorAll('[data-mail]').forEach(b=>b.addEventListener('click',()=>{show(+b.dataset.mail);document.getElementById('emails').scrollIntoView();}));
 show(0);
 </script></body></html>`;
-writeFileSync(join(OUT, 'index.html'), html);
+// Content-Security-Policy: only the page's own inline script (by hash) may run; nothing is loaded from elsewhere
+const script = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
+const csp = "default-src 'none'; script-src 'sha256-" + createHash('sha256').update(script, 'utf8').digest('base64') + "'; style-src 'unsafe-inline'; img-src data:; frame-src 'self' about:; base-uri 'none'; form-action 'none'";
+writeFileSync(join(OUT, 'index.html'), html.replace('<meta charset="utf-8">', '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + csp + '">'));
 console.log(`demo/index.html + ${files.length} reports in demo/reports/`);

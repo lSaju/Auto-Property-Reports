@@ -17,19 +17,25 @@ if (!BROWSER) throw new Error('Edge or Chrome not found: pass the browser path a
 if (typeof WebSocket !== 'function') throw new Error('Node 22 or later is required (native WebSocket).');
 
 // file, page, viewport, element to scroll to, script to run first, full page
+const R = 'demo/reports/';
 const SHOTS = [
   { f: '01-demo-start', p: 'demo/index.html' },
   { f: '11-demo-reports', p: 'demo/index.html', at: '#reports' },
   { f: '12-demo-daily-run', p: 'demo/index.html', at: '#run' },
-  { f: '02-report-overview', p: 'demo/reports/BH-1043_2026-12-07_es.html', lang: 'en' },
-  { f: '03-price-and-simulator', p: 'demo/reports/BH-1043_2026-12-07_es.html', lang: 'en', at: '#s4' },
-  { f: '04-comparables', p: 'demo/reports/BH-1043_2026-12-07_es.html', lang: 'en', at: '#s5', js: 'document.querySelectorAll("input[data-i]")[2].click()' },
-  { f: '05-enquiries-and-activity', p: 'demo/reports/BH-1078_2026-12-07_en.html', at: '#s3' },
-  { f: '06-portal-activity', p: 'demo/reports/BH-1078_2026-12-07_en.html', at: '#s7' },
-  { f: '07-spanish', p: 'demo/reports/BH-1120_2026-12-07_es.html', lang: 'es' },
-  { f: '08-price-not-published', p: 'demo/reports/BH-1135_2026-12-07_es.html', lang: 'en', at: '#s4' },
-  { f: '09-mobile', p: 'demo/reports/BH-1166_2026-12-07_en.html', w: 390, h: 844, mobile: true },
-  { f: '10-email-sweep', p: 'demo/index.html', at: '#emails', js: 'show(4)' },
+  { f: '02-report-overview', p: R + 'BH-1043_2026-12-07_es.html', lang: 'en' },
+  { f: '03-price-and-simulator', p: R + 'BH-1043_2026-12-07_es.html', lang: 'en', at: '#s-price' },
+  { f: '13-price-scenarios', p: R + 'BH-1043_2026-12-07_es.html', lang: 'en', at: '#s-scenarios',
+    js: 'var r=document.getElementById("simr");r.value=395000;r.dispatchEvent(new Event("input",{bubbles:true}))' },
+  { f: '04-comparables', p: R + 'BH-1043_2026-12-07_es.html', lang: 'en', at: '#s-comparables', h: 1000,
+    js: 'document.querySelector("circle.dot").dispatchEvent(new MouseEvent("click",{bubbles:true}))' },
+  { f: '14-time-to-sell', p: R + 'BH-1305_2026-12-07_en.html', lang: 'en', at: '#s-time' },
+  { f: '15-next-steps', p: R + 'BH-1043_2026-12-07_es.html', lang: 'en', at: '#s-plan', js: 'document.querySelector("#faq details").open=true' },
+  { f: '05-enquiries-and-activity', p: R + 'BH-1078_2026-12-07_en.html', at: '#s-interest' },
+  { f: '06-portal-activity', p: R + 'BH-1078_2026-12-07_en.html', at: '#s-online' },
+  { f: '07-spanish', p: R + 'BH-1120_2026-12-07_es.html', lang: 'es' },
+  { f: '08-price-not-published', p: R + 'BH-1135_2026-12-07_es.html', lang: 'en', at: '#s-price' },
+  { f: '09-mobile', p: R + 'BH-1166_2026-12-07_en.html', w: 390, h: 844, mobile: true },
+  { f: '10-email-sweep', p: 'demo/index.html', at: '#emails', h: 1100, js: 'show(' + 5 + ')' },
 ];
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));

@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src');
@@ -11,6 +12,12 @@ const SRC = join(ROOT, 'src');
 export function loadGas({ config = {}, requests } = {}) {
   const ctx = vm.createContext({ console });
   vm.runInContext(readFileSync(join(ROOT, 'tools', 'gas-shim.js'), 'utf8'), ctx, { filename: 'gas-shim.js' });
+  // Digest and base64 as Apps Script's Utilities return them (signed bytes), for the report's Content-Security-Policy
+  Object.assign(ctx.Utilities, {
+    DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
+    computeDigest: (alg, s) => Array.from(createHash(alg).update(String(s), 'utf8').digest(), b => (b > 127 ? b - 256 : b)),
+    base64Encode: bytes => Buffer.from(bytes.map(b => b & 255)).toString('base64'),
+  });
   const files = readdirSync(SRC).filter(f => f.endsWith('.gs')).sort();
   for (const f of files) vm.runInContext(readFileSync(join(SRC, f), 'utf8'), ctx, { filename: f });
   for (const f of readdirSync(SRC).filter(f => f.endsWith('.html'))) ctx.__SHIM.html[f.replace(/\.html$/, '')] = readFileSync(join(SRC, f), 'utf8');

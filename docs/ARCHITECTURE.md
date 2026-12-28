@@ -17,33 +17,39 @@
 
 `dailyRun()` is a time trigger (`installTriggers()` creates it at `RUN_HOUR`). It takes a script lock, then:
 
+0. **Recovery.** If a run from an earlier day was left unfinished (Apps Script stopped it), it is closed: its form requests still *In queue* go back to *Pending* and are picked up today.
+
 1. **Prepare** (`prepareRun_`)
    - Loads the day's data: from the Drive cache `_data.json` if it exists, otherwise from BigQuery (six queries), and saves the cache.
    - Reads the form sheet. Each *Pending* row becomes a job and moves to *In queue*. Unknown properties become *Not found*.
-   - Sweep: every published listing whose days without an enquiry are 20, 31, 61, 91… (`sweepDue_`) becomes a job,
+     A request from an address outside `ALLOWED_REQUESTER_DOMAINS` is still processed, but the report goes to the listing agent, never to that address.
+   - Sweep: every listing active on the portal whose days without an enquiry are 20, 31, 61, 91… (`sweepDue_`) becomes a job,
      unless it already has a form job today.
    - Saves the job list as `_jobs_<runId>.json` and the run state (cursor, counters) in Script Properties.
 2. **Batches** (`processBatch_`)
    - For each job: `buildReportModel_` → `renderReport_` → HTML file in the day folder → `buildEmail_` → outbox row (status `PENDING`).
-   - After `BATCH_SECONDS` (270 s by default) it saves the cursor and schedules `continueRun` one minute later.
+   - The outbox row and the cursor are saved after every job, and a watchdog `continueRun` trigger (8 minutes) exists while the batch works,
+     so a batch stopped by Apps Script resumes at the next job and never queues the same e-mail twice.
+   - After `BATCH_SECONDS` (270 s by default, counted from the start of the run, data loading included) it schedules `continueRun` one minute later.
      Each batch always processes at least one job, so the run cannot loop forever.
    - An error in one property is logged in the outbox (`ERROR` + message) and does not stop the others.
 3. **Finalise** (`finaliseRun_`)
    - Calls the n8n webhook with `{batch_id, reports}` and an `X-Webhook-Token` header. If it fails, n8n's hourly schedule sends the batch anyway.
    - Appends the run log: jobs, reports, errors, price analyses withheld, batches, BigQuery bytes and cost (`USD_PER_TB`).
-   - Moves day folders older than `RETENTION_DAYS` to the bin and clears the run state.
+   - Clears the run state first, then (each step guarded, so a failure cannot leave the run open) moves to the bin the day folders older
+     than `RETENTION_DAYS` that the system created (they contain `_data.json`); other folders are never touched.
 
 ## Outbox columns
 
 `batch_id, created_at, status, kind, property_id, lang, to, cc, bcc, subject, body_html, file_id, file_name, file_url, price_published, request_row, sent_at, error`
 
-`status`: `PENDING` (written by Apps Script) → `SENT` or `ERROR` (written by n8n). `request_row` points to the form row n8n closes as *Done*.
+`status`: `PENDING` (written by Apps Script) → `SENDING` (claimed by n8n) → `SENT` or `ERROR` (written by n8n). `request_row` points to the form row n8n closes as *Done*.
 
 ## Recipients
 
 | | To | Cc | Bcc |
 |---|---|---|---|
-| Form request | whoever asked | listing agent (if someone else) + team lead | `BCC_BY_RECIPIENT[to]` |
+| Form request | whoever asked (if allowed; otherwise the listing agent) | listing agent (if someone else) + team lead | `BCC_BY_RECIPIENT[to]` |
 | Sweep | listing agent | team lead | `BCC_BY_RECIPIENT[to]` |
 
 `CC_EXCLUDED` removes addresses from Cc. `TEST_MODE` replaces everything with `TEST_EMAIL`, prefixes `[TEST]` and shows the real recipients in a banner;
@@ -60,7 +66,14 @@ Paragraph criteria (all in `Analysis.gs` and `Texts.gs`):
 - **Visibility:** not published / only our agency / we are first / we are in position *n* of *m* agencies.
 - **Enquiries:** none / *n* enquiries, top source and share; from day 20 without enquiries, a call to action.
 - **Price:** deviation of the asking €/m² from the reference → one of 9 tiers (from "well below market" to "out of market"),
-  each with its advice; from "clearly above" the advice includes a target price (P75 × area).
+  each with its advice; from "clearly above" the advice includes a proposed price: the lower of P75 and the market price + 6.5 %, × area,
+  rounded down to 5,000 and always at least 5,000 below the current price (otherwise no proposed price is shown).
+- **No asking price:** no verdict, no position chart and no comparable prices, only the market range.
+- **Time to sell:** median days on market of homes no longer advertised (usually sold) priced in line (≤ 5 % above) vs more than 10 % above the market, in the same search,
+  shown only with 4+ such homes in each group and when the overpriced group took at least 15 % longer.
+- **Strengths:** up to three things working well (exclusive listing, first position, enquiries, views trend, viewings…).
+- **Next steps:** price review / watch / confirm / valuation, visibility, presentation, follow-up and the next review date (`NEXT_REVIEW_DAYS`), each with who takes care of it.
+- **Buyer searches:** with `SEARCH_PRICE_STEPS` the report shows the portal search band the price falls in and the threshold just below it.
 - **Price not published:** no analysis possible, or low confidence (few/far/different comparables, or homes over 500 m²).
 - **Closings:** negotiation margin (median of 1 − deed / last asking price) only with 3 or more closings in the district.
 - **Portal activity:** views of the last 4 weeks vs the previous 4.
@@ -91,10 +104,10 @@ The queries in `src/Queries.gs` expect these tables in `BQ_DATASET` (rename free
 ## n8n workflows
 
 - **`report-mailer.workflow.json`**: webhook (header auth) + hourly schedule → read outbox → only `PENDING` → one at a time →
-  download the report from Drive → Gmail with attachment → mark `SENT` → if it came from the form, set the request to *Done*.
-  Gmail errors go to a branch that marks the row `ERROR`.
-- **`weekly-positioning-import.workflow.json`**: form upload of the main portal's weekly positioning export → normalise columns →
-  match with our portfolio (BigQuery) → load into `portal_positioning` → append to a history sheet → summary per team.
+  claim the row (`SENDING`) → download the report from Drive → Gmail with attachment → mark `SENT` → if it came from the form, set the request to *Done*.
+  Download and Gmail errors go to a branch that marks the row `ERROR` and the loop continues.
+- **`weekly-positioning-import.workflow.json`**: form upload (basic auth) of the main portal's weekly positioning export, CSV or XLSX → normalise columns →
+  match with our portfolio (BigQuery) → delete that week's rows → load into `portal_positioning` (re-uploading a week replaces it) → append to a history sheet → summary per team.
 
 Both are templates: import them, connect your own Google credentials and replace the `REPLACE_WITH_...` values.
 
