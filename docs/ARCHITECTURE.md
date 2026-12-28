@@ -6,44 +6,49 @@
 
 | Component | Role | Files |
 |---|---|---|
-| Google Form + Sheet | Agents request a report (property, language, reason). Status column: *Pending → In queue → Done* | (yours) |
+| Google Form + Sheet | Agents request a report (property, language, reason). Status column: *Pending → In queue → Done* (or *Not found*, *Duplicate*) | (yours) |
 | Apps Script | Daily run: selects the work, loads data, studies each property, renders the report, queues the e-mail | `src/*` |
 | BigQuery | Portfolio, enquiries, portal positioning and weekly stats, market feed, closings | `src/Queries.gs` |
-| Google Drive | One folder per day (`YYYY-MM-DD`) with the reports and the day's data cache; 7-day retention | |
+| Google Drive | One folder per day (`YYYY-MM-DD`) with the reports and the day's data cache; after 7 days it goes to the Drive bin (emptied by Drive after about 30 days) or, with `DELETE_PERMANENTLY`, is deleted for good | |
 | Outbox Sheet | One row per e-mail (tab `Outbox`) and one row per run (tab `Run log`) | |
 | n8n | Sends the e-mails with Gmail, marks rows *SENT*, closes requests; imports the weekly positioning file | `n8n/*.json` |
 
 ## Daily run
 
-`dailyRun()` is a time trigger (`installTriggers()` creates it at `RUN_HOUR`). It takes a script lock, then:
+`dailyRun()` is a time trigger (`installTriggers()` creates it at `RUN_HOUR` in `TIMEZONE`, Europe/Madrid by default; Apps Script runs an hourly trigger at some point within that hour, so the run starts between 9 and 10). It takes a script lock, then:
 
 0. **Recovery.** If a run from an earlier day was left unfinished (Apps Script stopped it), it is closed: its form requests still *In queue* go back to *Pending* and are picked up today.
 
 1. **Prepare** (`prepareRun_`)
    - Loads the day's data: from the Drive cache `_data.json` if it exists, otherwise from BigQuery (six queries), and saves the cache.
-   - Reads the form sheet. Each *Pending* row becomes a job and moves to *In queue*. Unknown properties become *Not found*.
+   - Reads the form sheet. Each *Pending* row becomes a job and moves to *In queue*; a row left *In queue* with no e-mail in the outbox (a run that
+     stopped right after marking it) is retried. Unknown properties become *Not found*; the same property asked again by the same person that day
+     becomes *Duplicate*; beyond `MAX_FORM_REPORTS_PER_DAY` (or `MAX_FORM_REPORTS_PER_REQUESTER`) rows stay *Pending* for the next day.
      A request from an address outside `ALLOWED_REQUESTER_DOMAINS` is still processed, but the report goes to the listing agent, never to that address.
    - Sweep: every listing active on the portal whose days without an enquiry are 20, 31, 61, 91… (`sweepDue_`) becomes a job,
      unless it already has a form job today.
-   - Saves the job list as `_jobs_<runId>.json` and the run state (cursor, counters) in Script Properties.
+   - Saves the job list as `_jobs_<runId>.json` and the run state (cursor, counters) in Script Properties, and only then changes the form statuses,
+     so an execution stopped in between never loses a request.
 2. **Batches** (`processBatch_`)
    - For each job: `buildReportModel_` → `renderReport_` → HTML file in the day folder → `buildEmail_` → outbox row (status `PENDING`).
    - The outbox row and the cursor are saved after every job, and a watchdog `continueRun` trigger (8 minutes) exists while the batch works,
-     so a batch stopped by Apps Script resumes at the next job and never queues the same e-mail twice.
+     so a batch stopped by Apps Script resumes at the next job; at worst the one report being written when it stopped is written again.
    - After `BATCH_SECONDS` (270 s by default, counted from the start of the run, data loading included) it schedules `continueRun` one minute later.
      Each batch always processes at least one job, so the run cannot loop forever.
    - An error in one property is logged in the outbox (`ERROR` + message) and does not stop the others.
 3. **Finalise** (`finaliseRun_`)
-   - Calls the n8n webhook with `{batch_id, reports}` and an `X-Webhook-Token` header. If it fails, n8n's hourly schedule sends the batch anyway.
-   - Appends the run log: jobs, reports, errors, price analyses withheld, batches, BigQuery bytes and cost (`USD_PER_TB`).
+   - Calls the n8n webhook (`https` only) with `{batch_id, reports}` and an `X-Webhook-Token` header; any answer other than 2xx is logged as a warning.
+     If it fails, n8n's hourly schedule sends the batch anyway.
+   - Appends the run log in office time (`yyyy-MM-dd HH:mm:ss`): jobs, reports, errors, price analyses withheld, batches, BigQuery bytes and cost (`USD_PER_TB`).
    - Clears the run state first, then (each step guarded, so a failure cannot leave the run open) moves to the bin the day folders older
-     than `RETENTION_DAYS` that the system created (they contain `_data.json`); other folders are never touched.
+     than `RETENTION_DAYS` that the system created (they contain `_data.json`; other folders are never touched), and blanks the recipients,
+     subject and body of `SENT` outbox rows older than `OUTBOX_KEEP_DAYS` (30), keeping the audit columns.
 
 ## Outbox columns
 
-`batch_id, created_at, status, kind, property_id, lang, to, cc, bcc, subject, body_html, file_id, file_name, file_url, price_published, request_row, sent_at, error`
+`batch_id, created_at, status, kind, property_id, lang, to, cc, bcc, subject, body_html, file_id, file_name, file_url, price_published, request_row, sent_at, error, claimed_by`
 
-`status`: `PENDING` (written by Apps Script) → `SENDING` (claimed by n8n) → `SENT` or `ERROR` (written by n8n). `request_row` points to the form row n8n closes as *Done*.
+`status`: `PENDING` (written by Apps Script) → `SENDING` (claimed by n8n, with its execution id in `claimed_by`) → `SENT` or `ERROR` (written by n8n). `request_row` points to the form row n8n closes as *Done*.
 
 ## Recipients
 
@@ -64,25 +69,30 @@ The e-mail reads the same model, so the report and the e-mail can never disagree
 Paragraph criteria (all in `Analysis.gs` and `Texts.gs`):
 
 - **Visibility:** not published / only our agency / we are first / we are in position *n* of *m* agencies.
-- **Enquiries:** none / *n* enquiries, top source and share; from day 20 without enquiries, a call to action.
+- **Enquiries:** none / *n* enquiries, top source and share (plain rounding); from day 20 without enquiries, a call to action.
+- **Recommendation:** not published on the portal → publish; price withheld → valuation; from "clearly above" → review the price (adjust it, if silent);
+  "above" → watch it (adjust, if silent); below the market → confirm it is intentional; then visibility, presentation (when silent) and "keep".
+  The tier follows the deviation as shown (rounded to 0.1 %).
 - **Price:** deviation of the asking €/m² from the reference → one of 9 tiers (from "well below market" to "out of market"),
   each with its advice; from "clearly above" the advice includes a proposed price: the lower of P75 and the market price + 6.5 %, × area,
   rounded down to 5,000 and always at least 5,000 below the current price (otherwise no proposed price is shown).
-- **No asking price:** no verdict, no position chart and no comparable prices, only the market range.
-- **Time to sell:** median days on market of homes no longer advertised (usually sold) priced in line (≤ 5 % above) vs more than 10 % above the market, in the same search,
-  shown only with 4+ such homes in each group and when the overpriced group took at least 15 % longer.
+- **No asking price, or price withheld:** no verdict, no position chart, and no market price, range, deviation, tier or proposed price in the page data.
+- **Scenarios:** current price, market price, top of the market range (only when above the market price), a competitive price (the lower of P25 and
+  the market price − 3 %, never more than 7 % below the market price) and the owner's simulation, marked on the row it matches when it matches one.
+- **Time to sell:** how long the withdrawn similar homes were listed (median, from 3 homes); and the median days on market of homes no longer advertised (usually sold)
+  priced in line (≤ 5 % above) vs more than 10 % above the market, in the same search, shown only with 8+ such homes in each group and when the overpriced group took at least 15 % longer.
 - **Strengths:** up to three things working well (exclusive listing, first position, enquiries, views trend, viewings…).
-- **Next steps:** price review / watch / confirm / valuation, visibility, presentation, follow-up and the next review date (`NEXT_REVIEW_DAYS`), each with who takes care of it.
+- **Next steps:** price review / adjust / watch / hold / confirm / valuation, publish or visibility, presentation (only for published listings that are silent or losing views), follow-up and the next review date (`NEXT_REVIEW_DAYS`), each with who takes care of it.
 - **Buyer searches:** with `SEARCH_PRICE_STEPS` the report shows the portal search band the price falls in and the threshold just below it.
 - **Price not published:** no analysis possible, or low confidence (few/far/different comparables, or homes over 500 m²).
 - **Closings:** negotiation margin (median of 1 − deed / last asking price) only with 3 or more closings in the district.
-- **Portal activity:** views of the last 4 weeks vs the previous 4.
+- **Portal activity:** views of the last 4 weeks vs the previous 4; the e-mail contacts are the portal enquiries of each week.
 
 ## Comparables engine
 
 See the summary in the [README](../README.md#the-comparables-engine). The constants are in `ENGINE` at the top of `src/Comparables.gs`:
 attribute weights, distance scales per property type, the area band (0.5–1.7 × the subject), elasticity bounds, similarity thresholds,
-minimum sample sizes, the tail cut and the outlier z-score.
+minimum sample sizes, the tail cut, the outlier z-score, the hard band (`MAX_LOG_DEV`), the weight cap (`MAX_WEIGHT_SHARE`, 15 %) and the condition grid (`CONDITION_FACTOR`).
 
 Candidates (`candidatesFor_`): same operation and type, within `CANDIDATE_RADIUS_M` of the property (3 km flats, 6 km houses, 8 km country),
 active or withdrawn in the last `MARKET_WITHDRAWN_MONTHS`, at most `MAX_COMPARABLES_PER_PROPERTY`.
@@ -93,8 +103,8 @@ The queries in `src/Queries.gs` expect these tables in `BQ_DATASET` (rename free
 
 | Table | Key columns |
 |---|---|
-| `properties` | property_id, address, town, district, type, subtype, condition, area, rooms, baths, amenities, asking_price, lat, lon, portal_ad_id, portal_state, published_at, agent_id, status, operation, lang, viewings, exposes |
-| `agents`, `teams` | agent_id, full_name, email, team, office · team, lead_email |
+| `properties` | property_id, address, town, district, neighbourhood, type, subtype, condition, area, rooms, baths, parking, terrace, garden, pool, lift, asking_price, lat, lon, portal_ad_id, portal_state, published_at, agent_id, status, operation, mandate, lang, viewings, exposes |
+| `agents`, `teams` | agent_id, full_name, email, phone, team, office · team, lead_email |
 | `leads` | property_id, source, created_at |
 | `portal_positioning` | property_id, rank, package, agencies, file_date (loaded weekly by the n8n import) |
 | `portal_weekly_stats` | property_id, week_start, views, favourites, email_contacts |
@@ -104,24 +114,35 @@ The queries in `src/Queries.gs` expect these tables in `BQ_DATASET` (rename free
 ## n8n workflows
 
 - **`report-mailer.workflow.json`**: webhook (header auth) + hourly schedule → read outbox → only `PENDING` → one at a time →
-  claim the row (`SENDING`) → download the report from Drive → Gmail with attachment → mark `SENT` → if it came from the form, set the request to *Done*.
-  Download and Gmail errors go to a branch that marks the row `ERROR` and the loop continues.
+  check the row (every recipient in `ALLOWED_DOMAINS`, a report file name) → claim it (`SENDING`, `claimed_by` = execution id) → read it again and go on only if
+  the claim is still ours → download the report from Drive → Gmail with attachment → mark `SENT` → if it came from the form, set the request to *Done*.
+  A failed check, download or send goes to a branch that marks the row `ERROR` and the loop continues. Sheets has no transactions: the claim makes a
+  double send very unlikely, not impossible.
 - **`weekly-positioning-import.workflow.json`**: form upload (basic auth) of the main portal's weekly positioning export, CSV or XLSX → normalise columns →
   match with our portfolio (BigQuery) → delete that week's rows → load into `portal_positioning` (re-uploading a week replaces it) → append to a history sheet → summary per team.
+  Rows inserted by streaming stay in BigQuery's streaming buffer for up to about 90 minutes and cannot be deleted meanwhile: re-upload a corrected week after that.
 
-Both are templates: import them, connect your own Google credentials and replace the `REPLACE_WITH_...` values.
+Both are templates: import them, connect your own Google credentials and replace the `REPLACE_WITH_...` values. Give the Google Drive credential
+access to the reports folder only (for example, a dedicated account the folder is shared with), not to a whole Drive.
 
 ## Deploying
+
+Deploying the system requires the author's written permission ([LICENSE](../LICENSE), section 2c). These are the steps of a licensed deployment.
 
 1. Create a Google Sheet for the form responses (tab `Requests`, columns `Timestamp, Status, Agent email, Office, Team, Property ID, Language, Reason`)
    and an empty one for the outbox (the tabs are created on the first run). Create a Drive folder for the reports.
 2. Create an Apps Script project, enable the BigQuery advanced service and copy the files in `src/` (with [clasp](https://github.com/google/clasp) or by hand).
-3. Copy `config.example.js` to `src/config.js` and fill it in. Start with `TEST_MODE: true`.
+   Make the request form accept company accounts only and record the respondent's verified e-mail (Google Forms: restrict to your domain, collect verified e-mails).
+3. Copy `config.example.js` to `src/config.js` and fill it in. Start with `TEST_MODE: true`. Put `N8N_WEBHOOK_TOKEN` and `EDIT_KEY` in
+   Script Properties (Project settings → Script properties) rather than in the file: they take precedence over it.
 4. Run `dailyRun` once from the editor to authorise the scopes, then `installTriggers`.
-5. Import the n8n workflows, set the webhook header token to `N8N_WEBHOOK_TOKEN` and activate them.
+5. Import the n8n workflows, create the Header Auth credential (`X-Webhook-Token` = `N8N_WEBHOOK_TOKEN`), set `ALLOWED_DOMAINS` in the mailer's check node and activate them.
+
+`EDIT_KEY` is cosmetic: it keeps an owner from editing a report by accident, it is not access control (the page is a file the recipient has).
 
 ## Tests and demo
 
 `tools/load-gas.mjs` loads every `.gs` file into a Node VM together with `tools/gas-shim.js`, an in-memory simulation of
 SpreadsheetApp, DriveApp, PropertiesService, LockService, ScriptApp, UrlFetchApp, HtmlService and Utilities. `runDaily()` calls
 `dailyRun` and then every `continueRun` trigger it schedules, like Apps Script would. `FIXED_NOW` pins "today" so the results are reproducible.
+`tests/run.mjs` (82 tests) also runs the report's own script against a minimal fake DOM to check what the page renders. Node 22 or later.
