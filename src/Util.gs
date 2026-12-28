@@ -90,9 +90,12 @@ function parseDate_(s) {
   if (typeof s === 'number') return s;
   if (s instanceof Date) return s.getTime();
   var t = String(s).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) t += 'T00:00:00Z';
-  else if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(t)) t = t.replace(' ', 'T') + 'Z';
-  var ms = Date.parse(t);
+  // Only ISO dates (what BigQuery and the sheets return): '07/12/2026' is ambiguous (US or European) and is refused
+  var m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/.exec(t);
+  if (!m) return NaN;
+  var y = +m[1], mo = +m[2], d = +m[3];
+  if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return NaN;   // 2026-02-30 is not a date
+  var ms = Date.parse(m[4] === undefined ? m[1] + '-' + m[2] + '-' + m[3] + 'T00:00:00Z' : t.replace(' ', 'T') + (m[7] ? '' : 'Z'));
   return isNaN(ms) ? NaN : ms;
 }
 
@@ -118,9 +121,15 @@ function esc_(s) {
 }
 
 /** 'Hello {name}' + {name: 'x'} -> 'Hello x'. Unknown keys stay as they are. */
+/**
+ * Fills {name} placeholders. {name#singular|plural} picks the form by the value (1 → singular) and puts the
+ * value where % is: '{n#% visit|% visits}' → '1 visit' / '3 visits'.
+ */
 function fill_(tpl, vars) {
-  return String(tpl).replace(/\{(\w+)\}/g, function (m, k) {
-    return Object.prototype.hasOwnProperty.call(vars, k) && vars[k] !== null && vars[k] !== undefined ? String(vars[k]) : m;
+  return String(tpl).replace(/\{(\w+)(?:#([^|}]*)\|([^}]*))?\}/g, function (m, k, one, many) {
+    if (!Object.prototype.hasOwnProperty.call(vars, k) || vars[k] === null || vars[k] === undefined) return m;
+    var v = String(vars[k]);
+    return one === undefined ? v : (v === '1' ? one : many).replace(/%/g, v);
   });
 }
 
@@ -135,6 +144,32 @@ function fmtInt_(n, lang) {
 function fmtPct_(x, lang, nd) {
   var s = Math.abs(x).toFixed(nd === undefined ? 1 : nd);
   return lang === 'es' ? s.replace('.', ',') : s;
+}
+
+/**
+ * Portal searches by maximum price: steps = [[up to, step], ...] (last "up to" null = no limit).
+ * Returns the smallest usual filter that still shows the price (band) and the usual filter just
+ * below it (below, null if none): a home at 405,000 shows up for "up to 450,000" but not "up to 400,000".
+ * The report's script has the same function (searchBands).
+ */
+function searchBands_(price, steps) {
+  if (!isNum_(price) || price <= 0) return null;
+  var start = 0;
+  for (var i = 0; i < steps.length; i++) {
+    var lim = steps[i][0] === null || steps[i][0] === undefined ? Infinity : steps[i][0], st = steps[i][1];
+    if (price <= lim) {
+      var band = start + Math.ceil((price - start) / st) * st;
+      return { band: band, below: band - st > 0 ? band - st : null };
+    }
+    start = lim;
+  }
+  return null;
+}
+
+/** Only absolute http(s) links: anything else (javascript:, data:, relative paths) becomes ''. */
+function safeUrl_(u) {
+  var s = String(u === null || u === undefined ? '' : u).trim();
+  return /^https?:\/\/[^\s"'<>`]+$/i.test(s) ? s : '';
 }
 
 /** Splits comma-separated e-mails, trims and drops blanks. */

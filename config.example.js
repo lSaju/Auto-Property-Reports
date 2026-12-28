@@ -17,6 +17,13 @@ var CONFIG_OVERRIDES = {
   N8N_WEBHOOK_URL: 'https://your-n8n.example/webhook/property-reports',
   N8N_WEBHOOK_TOKEN: 'a-long-random-string',
 
+  // Only these domains may receive a report they requested through the form; anyone else's request goes to the listing agent.
+  ALLOWED_REQUESTER_DOMAINS: ['your-agency.example'],
+
+  NEXT_REVIEW_DAYS: 14,       // date of the next review shown in "Next steps"
+  // Portal search price steps: [up to price, step]. The report shows the search band the price falls in.
+  SEARCH_PRICE_STEPS: [[400000, 20000], [1000000, 50000], [null, 250000]],
+
   CC_EXCLUDED: [],
   BCC_BY_RECIPIENT: {},
 

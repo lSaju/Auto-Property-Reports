@@ -28,6 +28,7 @@ var CONFIG_DEFAULTS_ = {
   N8N_WEBHOOK_TOKEN: '',
 
   // Recipients
+  ALLOWED_REQUESTER_DOMAINS: ['brisahomes.example'],   // form requests from any other domain go to the listing agent only
   CC_TEAM_LEAD: true,
   CC_EXCLUDED: [],
   BCC_BY_RECIPIENT: {},
@@ -51,6 +52,9 @@ var CONFIG_DEFAULTS_ = {
   DEFAULT_LANG: 'en',
   LANGS: ['en', 'es'],
   EDIT_KEY: 'change-me',          // unlocks edit mode in the HTML report (cosmetic, not security)
+  NEXT_REVIEW_DAYS: 14,           // the report proposes reviewing the situation again after this many days
+  // Maximum-price filters buyers usually pick on portals: [up to this price, step]. The last step has no limit (null).
+  SEARCH_PRICE_STEPS: [[400000, 20000], [1000000, 50000], [null, 250000]],
   MARKET_WITHDRAWN_MONTHS: 6,     // withdrawn listings younger than this count as comparables
   MAX_COMPARABLES_PER_PROPERTY: 400,
   CANDIDATE_RADIUS_M: { flat: 3000, house: 6000, country: 8000 },

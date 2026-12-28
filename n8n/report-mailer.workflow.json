@@ -3,9 +3,9 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Report mailer\nApps Script writes one row per e-mail in the **Outbox** sheet and calls the webhook when a batch is ready.\nThis workflow sends each row with Gmail (report attached from Drive), marks it SENT and closes the request in the form sheet.\n\nThe hourly schedule is a safety net: if the webhook call fails, pending rows go out within the hour.\n\nConnect your own Google credentials and replace the `REPLACE_WITH_...` IDs.",
+        "content": "## Report mailer\nApps Script writes one row per e-mail in the **Outbox** sheet and calls the webhook when a batch is ready.\nThis workflow sends each row with Gmail (report attached from Drive), marks it SENT and closes the request in the form sheet.\n\nThe hourly schedule is a safety net: if the webhook call fails, pending rows go out within the hour.\nEach row is claimed (status SENDING) before it is sent, so the webhook run and the hourly run never send the same e-mail twice; a failed download or send marks the row ERROR and the loop goes on with the next one.\nThe webhook requires the X-Webhook-Token header (Header Auth credential) with the same value as N8N_WEBHOOK_TOKEN in Apps Script.\n\nConnect your own Google credentials and replace the `REPLACE_WITH_...` IDs.",
         "width": 520,
-        "height": 240
+        "height": 300
       },
       "id": "00000000-0000-4000-8000-000000000002",
       "name": "Note 1",
@@ -148,7 +148,8 @@
       "position": [
         960,
         180
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -298,7 +299,7 @@
           "value": {
             "file_id": "={{ $('One at a time').item.json.file_id }}",
             "status": "ERROR",
-            "error": "={{ $json.error?.message || \"Gmail error\" }}"
+            "error": "={{ $json.error?.message || $json.error || 'Gmail or Drive error' }}"
           }
         },
         "options": {}
@@ -311,12 +312,47 @@
         1440,
         300
       ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_OUTBOX_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Outbox"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "file_id"
+          ],
+          "value": {
+            "file_id": "={{ $json.file_id }}",
+            "status": "SENDING"
+          }
+        },
+        "options": {}
+      },
+      "name": "Claim row (SENDING)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        950,
+        20
+      ],
+      "id": "claim-sending-row"
     }
   ],
   "pinData": {},
   "settings": {
     "executionOrder": "v1",
-    "timezone": "Europe/Paris"
+    "timezone": "Europe/Paris",
+    "saveDataErrorExecution": "all"
   },
   "active": false,
   "tags": [],
@@ -370,7 +406,7 @@
         [],
         [
           {
-            "node": "Download report",
+            "node": "Claim row (SENDING)",
             "type": "main",
             "index": 0
           }
@@ -382,6 +418,13 @@
         [
           {
             "node": "Send with Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark ERROR",
             "type": "main",
             "index": 0
           }
@@ -451,6 +494,17 @@
         [
           {
             "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim row (SENDING)": {
+      "main": [
+        [
+          {
+            "node": "Download report",
             "type": "main",
             "index": 0
           }

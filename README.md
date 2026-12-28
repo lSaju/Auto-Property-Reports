@@ -29,7 +29,7 @@ The system went live in **February 2026**. What changed for the business:
 | Who gets a report | Only the properties an agent asked about | Every listing that stalls, automatically, plus every form request |
 | When | When someone had time to prepare it | The next morning, every day |
 | Criteria | Each person's own comparables and judgement | One engine and one set of rules for the whole company |
-| Format | Static documents | Interactive report: the agent can adjust comparables and simulate prices in front of the owner |
+| Format | Static documents | Interactive report: price scenarios with the evidence of the area, a map of the comparables, a price simulator and next steps, all adjustable in front of the owner |
 | Language | One | English or Spanish, per agent, switchable in the report |
 
 ![Weekly price reductions agreed with owners, 2026 against 2025, indexed](assets/impact-price-reductions.svg)
@@ -60,26 +60,36 @@ before a listing goes stale, instead of finding out at the monthly review.
 2. **Data, once a day.** Six queries (portfolio, enquiries, portal positioning, weekly portal stats, market feed, closings) run once,
    are cached as JSON in the day's Drive folder and reused by every batch. The run log records the bytes processed and the cost.
 3. **Study.** The [comparables engine](#the-comparables-engine) estimates the market price per m² and how much to trust it.
-4. **Report.** One self-contained HTML file per property (no CDN, works offline as an attachment) with eight sections.
+4. **Report.** One self-contained HTML file per property (no CDN, works offline as an attachment) with ten sections, a summary, FAQ and glossary.
 5. **E-mail.** Apps Script never sends mail: it writes the e-mail (recipients, subject, body, Drive file) to an **outbox** sheet and calls
    an n8n webhook. n8n sends it with Gmail, marks the row *SENT* and closes the form request. An hourly schedule in n8n is the safety net.
-6. **Housekeeping.** Batches stop under Apps Script's 6-minute limit and re-schedule themselves; a lock prevents overlapping runs;
-   folders older than 7 days are deleted; **test mode** sends everything to one mailbox with the real recipients in a banner.
+6. **Housekeeping.** Batches stop under Apps Script's 6-minute limit (data loading included) and re-schedule themselves; progress is saved
+   after every report and a watchdog trigger resumes a run that Apps Script stopped, so no e-mail is ever queued twice; a run left unfinished
+   on an earlier day is closed and its form requests go back to *Pending*; a lock prevents overlapping runs; day folders older than 7 days
+   that the system created are deleted (never a folder made by hand); **test mode** sends everything to one mailbox with the real recipients in a banner.
 
 ### The report, section by section
 
+Written for the **owner**: plain words, every figure explained, and the evidence of their own area, so that a price review is a decision
+they understand rather than a request they resist.
+
 | # | Section | What it shows | Criteria |
 |---|---|---|---|
+| | At a glance | Price, buyer interest and visibility in three points; **what is working well**; the recommendation | Recommendation follows the comparables selected |
 | 1 | The property | Type, size, price, days on market, enquiries | |
 | 2 | Portal visibility | How many agencies advertise the same home on the main portal and our position | Exclusive / shown first / behind another agency |
-| 3 | Enquiries | Donut by source, days since the last one | Alert from day 20 |
-| 4 | Price positioning | Market reference, P25–P75 range, confidence, 9-tier scale, **price simulator** | Not published when confidence is low |
-| 5 | Comparable market | Every comparable home with distance, size, price, adjusted €/m² and weight; **untick homes and the reference recalculates** | Duplicates across portals merged |
-| 6 | Absorption and closings | How long comparables stayed on the market; negotiation margin of recent closings in the district | Margin only with 3+ closings |
-| 7 | Online performance | Weekly views and e-mail contacts (26 weeks), last 4 weeks vs previous 4 | |
-| 8 | Agent activity | Viewings, brochures, enquiries handled | |
+| 3 | Who is interested? | Enquiries by source, days since the last one | Alert from day 20 |
+| 4 | Price versus market | Market price, P25–P75 range, reliability, 9-tier scale, **chart of the home among every similar home**, “asks more than N of 10”, **price simulator** (tier, time to sell, buyer searches reached) | Not published when reliability is low |
+| 5 | What would happen at other prices? | **Scenarios**: current price, upper market price, market price, competitive price and the owner’s own simulation, each with its position, typical time to sell and the buyer searches it appears in | Upper market price never above +6.5 % over the market price |
+| 6 | Which homes were compared? | **Map** of the comparables around the home and the table (sortable, filterable); **click a home on the map or untick it and every figure recalculates** | Duplicates across portals merged |
+| 7 | How long do homes take to sell? | Time on market, negotiation margin of recent sales and **how long homes priced in line vs >10 % above took to leave the market** in the area | Evidence only with 4+ homes off the market per group and a clear difference |
+| 8 | Online performance | Weekly views and e-mail contacts (26 weeks), last 4 weeks vs previous 4 | |
+| 9 | Agent activity | Viewings, brochures, enquiries handled | Zero values hidden |
+| 10 | Next steps | What we propose, **who takes care of it** (owner decision, our work, together) and the date of the next review | |
+| | FAQ and glossary | Where the figures come from, why lowering the price is not losing money, how to read the report | |
 
-The agent can switch language, edit any paragraph before sharing (edit mode, saved in their browser) and save it as PDF.
+The agent can switch language, edit any paragraph before sharing (edit mode, saved as plain text in their browser for this report only) and save it as PDF.
+The agent's e-mail is a one-screen **briefing**: key figures, diagnosis with the proposed price and the change in € and %, numbered **talking points** for the owner (market range, time-to-sell evidence, negotiation margin, the buyer-search threshold just below the price), next steps with who does each, and how to use the attachment.
 
 ### The comparables engine
 
@@ -104,13 +114,25 @@ The agent can switch language, edit any paragraph before sharing (edit mode, sav
 
 | | |
 |---|---|
-| ![Demo entry page](assets/screenshots/01-demo-start.png) **Demo entry page**: what it is and where to start | ![Price versus market](assets/screenshots/03-price-and-simulator.png) **Price versus market**, with simulator |
+| ![Demo entry page](assets/screenshots/01-demo-start.png) **Demo entry page**: what it is and where to start | ![Price versus market](assets/screenshots/03-price-and-simulator.png) **Price versus market**: the home among every similar home |
+| ![Price scenarios](assets/screenshots/13-price-scenarios.png) **Price scenarios** with the owner’s simulation | ![Time to sell](assets/screenshots/14-time-to-sell.png) **Time to sell**: priced in line vs overpriced, in the same area |
+| ![Next steps](assets/screenshots/15-next-steps.png) **Next steps** and FAQ for the owner | ![Comparables map and table](assets/screenshots/04-comparables.png) **Comparables**: click a home on the map, everything recalculates |
 | ![Report gallery](assets/screenshots/11-demo-reports.png) **All reports** of the run, each in a different situation | ![Daily run](assets/screenshots/12-demo-daily-run.png) **Daily run**: form, outbox, run log |
-| ![Comparables table](assets/screenshots/04-comparables.png) **Comparables**: untick a home, the reference recalculates | ![Enquiries donut](assets/screenshots/05-enquiries-and-activity.png) **Enquiries** by source |
-| ![Weekly portal activity](assets/screenshots/06-portal-activity.png) **Portal activity** and agent activity | ![Report in Spanish](assets/screenshots/07-spanish.png) **Spanish** version |
-| ![Price not published](assets/screenshots/08-price-not-published.png) **Low confidence**: price withheld, with the reason | ![E-mail of the sweep](assets/screenshots/10-email-sweep.png) **E-mail** sent on day 31 without enquiries |
+| ![Enquiries by source](assets/screenshots/05-enquiries-and-activity.png) **Enquiries** by source | ![Report in Spanish](assets/screenshots/07-spanish.png) **Spanish** version |
+| ![Weekly portal activity](assets/screenshots/06-portal-activity.png) **Portal activity** | ![Price not published](assets/screenshots/08-price-not-published.png) **Low reliability**: price withheld, with the reason |
+| ![E-mail to the agent](assets/screenshots/10-email-sweep.png) **E-mail** to the agent, with talking points | |
 
 <img src="assets/screenshots/09-mobile.png" alt="Report on a phone" width="260">
+
+---
+
+## Security and reliability
+
+- **Reports:** a Content-Security-Policy lets only the report's own script run (pinned by its SHA-256 hash): no external resource, no injected script, no form, no `<base>`. Data is embedded as JSON with `<` escaped, every value is escaped when shown, and only `http(s)` links to listings are kept. Edits are stored as plain text, per report. The file also reads without JavaScript (e-mail and Drive previews show the key figures).
+- **Who receives what:** form requests from addresses outside `ALLOWED_REQUESTER_DOMAINS` never receive a report (it goes to the listing agent); the webhook requires a token; the positioning upload form requires basic auth.
+- **Sending:** n8n claims each row (*SENDING*) before Gmail, so the webhook run and the hourly safety net never send the same e-mail twice; a failed download or send marks the row *ERROR* and the loop continues.
+- **Honest numbers:** no verdict without an asking price; the proposed price is always below the current one; evidence is shown only when the sample supports it; report, simulator and e-mail use the same unrounded figures. Comparables asking more than 35 % above or 26 % below the market price per m² are set aside, as an appraiser would; the sample data is calibrated on a real coastal market (most owners above the market, negotiation margins of 3–8 %, 1,600–5,000 €/m²) and the tests check it.
+- **Checked automatically:** `npm test` (66 tests, Node only) and `npm run check`, which opens every page of the demo in headless Edge or Chrome, exercises every interaction and fails on any error, CSP violation or leftover placeholder.
 
 ---
 
@@ -118,27 +140,28 @@ The agent can switch language, edit any paragraph before sharing (edit mode, sav
 
 ```
 src/                 Apps Script project (what gets deployed)
-  Pipeline.gs        daily run, batches, outbox, webhook, run log, retention
+  Pipeline.gs        daily run, batches, recovery, outbox, webhook, run log, retention
   Data.gs            data layer (sample or BigQuery) and candidate selection
   Queries.gs         the six BigQuery queries (generic schema)
   Comparables.gs     comparables engine
-  Analysis.gs        property -> report model, criteria for every paragraph
+  Analysis.gs        property -> report model: criteria for every paragraph, time-to-sell evidence, strengths, next steps
   Texts.gs           every text in English and Spanish, the 9 price tiers
   Report.gs          renders the self-contained HTML report
   ReportStyles.html  report CSS (print styles included)
-  ReportClient.html  report script: charts in plain SVG, simulator, recalculation, edit mode, language switch
-  Email.gs           recipients and e-mail body
+  ReportClient.html  report script: charts and map in plain SVG, scenarios, simulator, recalculation, edit mode, language switch
+  Email.gs           recipients, e-mail body and talking points
   Config.gs          settings with safe defaults (overridden by src/config.js, not in git)
-  SampleData.gs      generated fictitious data
+  SampleData.gs      generated fictitious data: 120 properties, 1,900+ market listings, 5 towns
 n8n/                 workflow templates: report mailer, weekly positioning import
-tools/               sample data generator, Apps Script simulator for Node, demo builder, screenshots
-tests/run.mjs        42 tests: engine, criteria, e-mails, pipeline end to end, report
+tools/               sample data generator, Apps Script simulator for Node, demo builder, browser check, screenshots
+tests/run.mjs        66 tests: engine, criteria, owner evidence, e-mails, pipeline end to end and recovery, report safety
 docs/                architecture (English and Spanish)
 ```
 
 ```bash
-npm test             # 42 tests, no dependencies
+npm test             # 66 tests, no dependencies
 npm run build        # regenerate data + demo + tests
+npm run check        # build the demo and check every page in a headless browser (Edge or Chrome)
 npm run screenshots  # needs Edge or Chrome
 ```
 
