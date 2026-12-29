@@ -1,0 +1,47 @@
+{
+  "name": "Property reports · mailer alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Mailer alerts\nError workflow for the report mailer: when an execution of the mailer fails (a credential expired, Google answered an error the nodes could not handle, n8n stopped), this sends one e-mail to the data team with the workflow, the node that failed, the error and a link to the execution.\n\nSet-up: import it, connect the Gmail credential, replace `REPLACE_WITH_ALERT_EMAIL`, save it, then open the report mailer → Settings → Error workflow → pick this one.\n\nThe alert contains no recipient, subject or body of the report e-mails: only the error.",
+        "width": 480,
+        "height": 300
+      },
+      "id": "00000000-0000-4000-8000-000000000201",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-200, -260]
+    },
+    {
+      "parameters": {},
+      "id": "00000000-0000-4000-8000-000000000202",
+      "name": "Mailer failed",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "sendTo": "REPLACE_WITH_ALERT_EMAIL",
+        "subject": "={{ '[Property reports] ' + $json.workflow.name + ' failed' }}",
+        "emailType": "text",
+        "message": "={{ 'Workflow: ' + $json.workflow.name + '\\nNode: ' + ($json.execution.lastNodeExecuted || '-') + '\\nError: ' + ($json.execution.error && $json.execution.error.message || '-') + '\\nExecution: ' + ($json.execution.url || $json.execution.id) + '\\n\\nRows already marked SENT are not affected. Rows left in SENDING are retried once after 30 minutes; check the Outbox for ERROR rows.' }}",
+        "options": { "appendAttribution": false }
+      },
+      "id": "00000000-0000-4000-8000-000000000203",
+      "name": "E-mail the data team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [240, 0],
+      "credentials": { "gmailOAuth2": { "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID", "name": "Gmail (reports sender)" } }
+    }
+  ],
+  "pinData": {},
+  "settings": { "executionOrder": "v1", "timezone": "Europe/Madrid", "saveDataSuccessExecution": "none" },
+  "active": false,
+  "tags": [],
+  "connections": {
+    "Mailer failed": { "main": [[{ "node": "E-mail the data team", "type": "main", "index": 0 }]] }
+  }
+}
