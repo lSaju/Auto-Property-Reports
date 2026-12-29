@@ -27,6 +27,8 @@ function renderReport_(model) {
   var c = getConfig_();
   var data = {
     model: publicModel_(model), ui: REPORT_UI, langs: c.LANGS, sources: LEAD_SOURCES, types: TYPES, recs: RECOMMENDATIONS,
+    // The page rewrites the price paragraph and the price step of the next steps when comparables are unticked
+    plan: OWNER_TEXTS.plan, priceTexts: { priceBelowQuiet: SECTION_TEXTS.priceBelowQuiet, insideRange: SECTION_TEXTS.insideRange, priceSlightlyWide: SECTION_TEXTS.priceSlightlyWide },
     tiers: PRICE_TIERS.map(function (t) { return { key: t.key, max: isFinite(t.max) ? t.max : null, color: t.color, label: t.label, advice: t.advice }; }),
     // No key set: no edit mode at all
     editHash: c.EDIT_KEY ? editHash_(String(c.EDIT_KEY)) : ''
@@ -39,7 +41,7 @@ function renderReport_(model) {
   var csp = "default-src 'none'; script-src 'sha256-" + digest + "'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
   return '<!DOCTYPE html>\n<html lang="' + model.lang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + csp + '">' +
-    '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">' +
     '<title>' + esc_(ui.title + ' ' + model.id + ' · ' + model.property.address) + '</title><style>' + include_('ReportStyles') + '</style></head>' +
     '<body><main class="wrap" id="app">' + staticSummary_(model) + '</main>' +
     '<script type="application/json" id="report-data">' + json + '</script>' +
@@ -62,6 +64,7 @@ function staticSummary_(m) {
   return L === 'en' ? enTypo_(html) : html;
 }
 
+/** BH-1043_2026-12-07_es.html. Anything but letters, digits and "-" in the id becomes "-": the n8n mailer only sends files named like this. */
 function reportFileName_(model) {
-  return model.id + '_' + model.generatedOn + '_' + model.lang + '.html';
+  return String(model.id).replace(/[^A-Za-z0-9-]/g, '-') + '_' + model.generatedOn + '_' + model.lang + '.html';
 }

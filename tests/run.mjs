@@ -166,7 +166,7 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''}
   test('price not published -> the e-mail explains why instead of showing a tier', () => {
     const mm = G.buildReportModel_('BH-1135', idx, {});
     assert.equal(mm.price.published, false);
-    assert.match(G.buildEmail_(mm, { kind: 'form', requester: 'x@brisahomes.example' }).html, /no incluye el análisis de precio/);
+    assert.match(G.buildEmail_(mm, { kind: 'form', requester: 'x@brisahomes.example' }).html, /no incluye análisis automático de precio para una vivienda de este tamaño/, 'a size reason: no "this time"');
   });
   test('e-mail HTML escapes data (no injection through the address)', () => {
     const mm = JSON.parse(JSON.stringify(m)); mm.property.address = '<img src=x onerror=alert(1)>';
@@ -366,7 +366,8 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''}
       assert.ok(A.above.medianDays >= A.inLine.medianDays * 1.15, m.id);
       if (!A.stillGap) assert.doesNotMatch(m.texts.en.absorption, /still for sale/, m.id);
     }
-    assert.ok(shown >= 15, 'evidence shown in ' + shown + ' reports');
+    // Only with 8+ sold homes in each group (the rest of the time the report says nothing): about one report in ten in the sample
+    assert.ok(shown >= 10, 'evidence shown in ' + shown + ' reports');
   });
   test('next steps: owner decision first when overpriced, always ends with a dated review; at most 3 strengths', () => {
     for (const m of models) {
@@ -561,7 +562,9 @@ function renderClient(html, { hash = '', width = 1000, storage = {} } = {}) {
         assert.equal(w.email_contacts, n, p.property_id + ' ' + w.week_start);
       }
     }
-    for (const r of T.market) assert.ok(r.bedrooms <= { flat: 4, house: 6, country: 7 }[r.type] && r.bathrooms <= r.bedrooms, r.market_id);
+    for (const r of T.market) assert.ok(r.bedrooms <= { flat: 4, house: 6, country: 7 }[r.type] && r.bathrooms <= Math.max(r.bedrooms, 1), r.market_id);
+    // Studios are small, with no separate bedroom or one; a re-published copy's €/m² follows its own price
+    for (const r of T.market) { if (r.subtype === 'studio') assert.ok(r.total_area <= 50 && r.bedrooms <= 1, r.market_id); near(r.price_per_sqm, r.price / r.total_area, 0.01, r.market_id); }
     const streetTown = {};
     for (const p of T.properties) { const st = p.address.replace(/, \d+$/, ''); assert.ok(!streetTown[st] || streetTown[st] === p.town, st + ' in two towns'); streetTown[st] = p.town; }
   });
@@ -727,7 +730,7 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     assert.match(client, /afterprint/);
     const page = renderClient(G.renderReport_(pub[0]));
     assert.match(page, /<details class="screen-only">/, 'the simulator question is not printed');
-    assert.match(page, /<span class="screen-only"> (Select a dot|Seleccione un punto)/, 'the "select a dot" sentence is not printed');
+    assert.match(page, /<span class="screen-only"> (Click a dot|Haga clic en un punto|Tap a dot|Toque un punto)/, 'the "select a dot" sentence is not printed');
   });
   test('withheld price: no adjusted price or weight per home leaves the server, no such columns, one reason everywhere', () => {
     assert.ok(held.length >= 3);
@@ -830,12 +833,12 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     assert.match(c.html(), /data-act="edit"/);
     assert.match(c.attrs['aria-valuetext'], /^€[\d,]+, \+[\d.]+%, /);
   });
-  test('client: map dots are one tab stop with arrow keys, at least 24 px to tap; numbers never break from their unit', () => {
+  test('client: map dots are one tab stop with arrow keys, at least 32 px to tap; numbers never break from their unit', () => {
     const page = renderClient(G.renderReport_(pub[0]));
     assert.equal((page.match(/class="dot"[^>]*tabindex="0"/g) || []).length, 1);
-    assert.equal((page.match(/<rect class="b" tabindex="0"/g) || []).length, 1);
+    assert.equal((page.match(/<rect class="b" role="img" tabindex="0"/g) || []).length, 1);
     assert.doesNotMatch(page, /\d (€|%)</, 'no breaking space before a unit');
-    assert.match(client, /Math\.max\(rr, 12 \* ms\)/);
+    assert.match(client, /Math\.max\(rr, 16 \* ms\)/);
   });
   test('demo build: no hard-coded reason for withheld prices', () => {
     const b = readFileSync(new URL('../tools/build-demo.mjs', import.meta.url), 'utf8');
@@ -1017,6 +1020,249 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
     assert.match(ci, /pull_request/); assert.match(ci, /npm test/); assert.match(ci, /git diff --exit-code -- src\/SampleData\.gs demo/); assert.match(ci, /check-demo\.mjs/);
     assert.match(ci, /permissions:\s*\n\s*contents: read/);
+  });
+}
+
+/* ====================================================================== 12. BETA ROUND 3: PIPELINE, n8n, CI */
+{
+  test('form: a new Google Forms response (empty Status) is a new request; an empty line is skipped', () => {
+    const reqs = [{ timestamp: '2026-12-06 09:10', status: '', agent_email: 'lucia.navarro@brisahomes.example', property_id: 'BH-1043', language: 'English' },
+      { timestamp: '', status: '', agent_email: '', property_id: '', language: '' }];
+    const S = fresh({ requests: reqs }); S.LOG_LINES_.length = 0; runDaily(S);
+    const form = tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form');
+    assert.equal(form.length, 1); assert.equal(form[0].property_id, 'BH-1043');
+    assert.equal(tabObjects(S, 'sheet-requests', 'Requests')[0].Status, 'In queue');
+    assert.ok(!S.LOG_LINES_.some(l => /not in the portfolio/.test(l)), 'the empty line is not a "Not found"');
+  });
+  test('Sheets turns date-looking text into dates: the outbox keeps those columns as text, and old date cells still match', () => {
+    const S = fresh(); runDaily(S);
+    const sh = S.SpreadsheetApp.openById('sheet-outbox').getSheetByName('Outbox'), h = sh._rows[0];
+    assert.equal(typeof sh._rows[1][h.indexOf('created_at')], 'string', 'created_at stays text');
+    assert.equal(typeof sh._rows[1][h.indexOf('request_ts')], 'string', 'request_ts stays text');
+    // An outbox written before the fix: its cells are real dates
+    sh._rows.slice(1).forEach(r => { r[h.indexOf('created_at')] = new Date('2026-12-07T00:00:00+01:00'); if (r[h.indexOf('request_ts')]) r[h.indexOf('request_ts')] = new Date(String(r[h.indexOf('request_ts')]).replace(' ', 'T') + '+01:00'); });
+    const before = sh._rows.length; S.LOG_LINES_.length = 0; runDaily(S);
+    assert.equal(sh._rows.length, before, 'second run the same day: nothing queued again');
+    assert.ok(!S.LOG_LINES_.some(l => /left "In queue"/.test(l)), S.LOG_LINES_.join('\n'));
+  });
+  test('continueRun: a continuation that cannot take the lock leaves the running execution\'s watchdog alone', () => {
+    const S = fresh();
+    S.ScriptApp.newTrigger('continueRun').timeBased().after(480000).create();
+    S.LockService.getScriptLock = () => ({ tryLock: () => false, releaseLock: () => {} });
+    S.continueRun();
+    assert.equal(S.__SHIM.triggers.filter(t => t.getHandlerFunction() === 'continueRun').length, 1);
+  });
+  test('daily form limits count the whole day: a second run by hand gets no fresh allowance', () => {
+    const S = fresh({ config: { MAX_FORM_REPORTS_PER_DAY: 3, RUN_SWEEP: false } }); runDaily(S);
+    assert.equal(tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form').length, 3);
+    runDaily(S);
+    assert.equal(tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form').length, 3, 'still 3 today');
+    S.setConfig_({ MAX_FORM_REPORTS_PER_DAY: 5 }); runDaily(S);
+    assert.equal(tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form').length, 5);
+  });
+  test('file names: an id with other characters still gives a name the n8n mailer accepts', () => {
+    const G = fresh();
+    assert.equal(G.reportFileName_({ id: 'BH_10.43', generatedOn: '2026-12-07', lang: 'es' }), 'BH-10-43_2026-12-07_es.html');
+  });
+  test('outbox clean-up: addresses written into the error column are masked, the error itself stays', () => {
+    const O = fresh(); runDaily(O);
+    const sh = O.SpreadsheetApp.openById('sheet-outbox').getSheetByName('Outbox'), h = sh._rows[0];
+    sh._rows[1][h.indexOf('status')] = 'ERROR'; sh._rows[1][h.indexOf('created_at')] = '2026-10-01'; sh._rows[1][h.indexOf('error')] = 'Blocked by the mailer check: recipient ana.lopez@gmail.com';
+    O.purgeOutbox_();
+    assert.equal(tabObjects(O, 'sheet-outbox', 'Outbox')[0].error, 'Blocked by the mailer check: recipient …@gmail.com');
+  });
+  test('edit mode is off unless EDIT_KEY is set (the demo sets its public key itself)', () => {
+    const src = readFileSync(new URL('../src/Config.gs', import.meta.url), 'utf8');
+    assert.match(src, /EDIT_KEY: '',/);
+    assert.doesNotMatch(src, /REQUEST_FORM_URL/);
+  });
+  test('n8n mailer: both re-reads always output an item, so a deleted row is skipped and the loop goes on; one execution at a time', () => {
+    const wf = JSON.parse(readFileSync(new URL('../n8n/report-mailer.workflow.json', import.meta.url), 'utf8'));
+    for (const n of ['Read before claim', 'Read the row again']) assert.equal(wf.nodes.find(x => x.name === n).alwaysOutputData, true, n);
+    assert.deepEqual(wf.connections['Still ours?'].main[1].map(x => x.node), ['One at a time']);
+    const note = wf.nodes.find(x => x.name === 'Note 1').parameters.content;
+    assert.match(note, /N8N_CONCURRENCY_PRODUCTION_LIMIT=1/); assert.match(note, /Marca temporal/);
+  });
+  test('CI: actions pinned to a commit, current Node', () => {
+    const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    assert.match(ci, /actions\/checkout@[0-9a-f]{40}/); assert.match(ci, /actions\/setup-node@[0-9a-f]{40}/); assert.doesNotMatch(ci, /@v4\b/);
+  });
+}
+
+/* ====================================================================== 13. BETA ROUND 3: ENGINE, TEXTS AND PAGE */
+{
+  const G = fresh();
+  const idx = G.indexData_(G.loadDailyData_());
+  const models = G.SAMPLE_DATA.properties.map(p => G.buildReportModel_(p.property_id, idx, { lang: 'en' }));
+  const pub = models.filter(m => m.price.published), held = models.filter(m => !m.price.published);
+  const client = readFileSync(new URL('../src/ReportClient.html', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('../src/ReportStyles.html', import.meta.url), 'utf8');
+  const djb = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(16); };
+
+  test('"within X m" is rounded up to 100 m from the distances in the table, never below the farthest home', () => {
+    for (const m of models.filter(x => x.comparables)) {
+      const far = Math.max(...m.comparables.rows.map(r => r.d));
+      assert.equal(m.comparables.radiusM % 100, 0, m.id); assert.ok(m.comparables.radiusM >= far && m.comparables.radiusM - far < 100, m.id + ' ' + m.comparables.radiusM + ' vs ' + far);
+    }
+  });
+  test('price withheld: the table rows are in distance order (the weight order would hint at the withheld price)', () => {
+    for (const m of held.filter(x => x.comparables)) { const d = m.comparables.rows.map(r => r.d); assert.deepEqual(d, d.slice().sort((a, b) => a - b), m.id); }
+  });
+  test('target: the smallest 3 % cut when the upper price is too close, then moved down onto a usual search filter when the step is small', () => {
+    const steps = G.getConfig_().SEARCH_PRICE_STEPS;
+    const t = G.priceTarget_(400000, 395000, 360000, steps);
+    assert.ok(t <= 388000 && t >= 360000, 'between the market price and 3 % under the asking price: ' + t);
+    assert.equal(G.snapToSearch_(405000, 390000, steps), 400000, 'just above "up to 400,000 €" -> 400,000 €');
+    assert.equal(G.snapToSearch_(405000, 410000, steps), 405000, 'never below 98 % of the market price');
+    for (const m of pub.filter(x => x.price.target)) assert.ok((m.property.price - m.price.target) / m.property.price >= 0.03 - 1e-9, m.id);
+  });
+  test('absorption: "priced in line" is within ±5 % of the market price (homes well below it sell faster for another reason)', () => {
+    const src = readFileSync(new URL('../src/Analysis.gs', import.meta.url), 'utf8');
+    assert.match(src, /Math\.abs\(dev\) <= ENGINE_OWNER\.IN_LINE/);
+  });
+  test('weak interest: silent, or two months on sale with at most one enquiry a month', () => {
+    const silentDay = G.getConfig_().SWEEP_FIRST_DAY, m = d => ({ leads: d.leads, property: { daysOnMarket: d.days } });
+    assert.equal(G.weakInterest_(m({ leads: { daysSinceLast: silentDay, total: 9 }, days: 40 })), true);
+    assert.equal(G.weakInterest_(m({ leads: { daysSinceLast: 3, total: 2 }, days: 90 })), true);
+    assert.equal(G.weakInterest_(m({ leads: { daysSinceLast: 3, total: 6 }, days: 90 })), false);
+    assert.equal(G.weakInterest_(m({ leads: { daysSinceLast: 3, total: 1 }, days: 45 })), false, 'too early to say');
+  });
+  test('below the market with little interest: the texts do not suggest raising the price, they check presentation and comparables', () => {
+    const quiet = pub.filter(x => x.price.tier <= 2 && G.weakInterest_(x));
+    assert.ok(quiet.length >= 1);
+    for (const m of quiet) {
+      assert.match(m.texts.en.recommendation, /and even so interest is low/, m.id);
+      assert.match(m.texts.en.price, /even so interest is low/, m.id);
+      assert.ok(m.plan.some(s => s.k === 'priceConfirmQuiet'), m.id);
+    }
+  });
+  test('inside the market range but above its centre: the texts and the e-mail say both', () => {
+    const ins = pub.filter(x => x.price.insideRange);
+    assert.ok(ins.length >= 3, 'cases ' + ins.length);
+    for (const m of ins) {
+      assert.ok(m.price.tier >= 6 && m.price.unitExact <= m.price.p75, m.id);
+      assert.match(m.texts.en.price, /still inside the market range/, m.id);
+      assert.match(G.buildEmail_(m, { kind: 'sweep' }).html, /inside that range but/, m.id);
+    }
+    for (const m of pub.filter(x => !x.price.insideRange)) assert.doesNotMatch(m.texts.en.price, /still inside the market range/, m.id);
+  });
+  test('overpriced: the proposal says how big the step is, and a step of 15 % or more can be taken in two stages', () => {
+    for (const m of pub.filter(x => x.price.tier >= 6 && x.price.target && x.visibility.published)) {
+      assert.match(m.texts.en.recommendation, /\(€[\d,]+ less, −[\d.]+%\)/, m.id);
+      const cut = 1 - m.price.target / m.property.price;
+      assert.equal(/two stages/.test(m.texts.en.recommendation), cut >= 0.15, m.id + ' cut ' + cut);
+    }
+  });
+  test('not published and overpriced: publish first, and the price review is said too', () => {
+    const c = models.filter(x => !x.visibility.published && x.price.published && x.price.tier >= 6 && x.price.target);
+    assert.ok(c.length >= 1);
+    for (const m of c) assert.match(m.texts.en.recommendation, /invisible to most buyers.*at around €[\d,]+/, m.id);
+  });
+  test('a home too large for a price per m²: no "this time", the same reason in recommendation, comparables, page and e-mail', () => {
+    const big = held.filter(x => x.price.reasonKey === 'large');
+    assert.ok(big.length >= 1);
+    for (const m of big) {
+      assert.match(m.texts.en.recommendation, /of a home this size is not assessed automatically/, m.id);
+      assert.doesNotMatch(G.buildEmail_(m, { kind: 'sweep' }).html, /this time|esta vez/i, m.id);
+      const page = renderClient(G.renderReport_(m));
+      assert.match(page, /priced by its total budget/, m.id);
+    }
+  });
+  test('page: enquiries "since it joined our portfolio" when unpublished; "first among" for the first listing; "Next to" agencies when behind several', () => {
+    for (const m of models.filter(x => !x.visibility.published)) assert.match(renderClient(G.renderReport_(m)), /since the home joined our portfolio/, m.id);
+    for (const m of models.filter(x => x.visibility.published && x.visibility.agencies > 1 && x.visibility.rank === 1)) assert.match(renderClient(G.renderReport_(m)), /Our listing appears first among/, m.id);
+  });
+  test('scenarios footnote explains only the rows on screen', () => {
+    let both = 0, none = 0;
+    for (const m of pub) {
+      const page = renderClient(G.renderReport_(m)), scen = page.slice(page.indexOf('class="tbl-wrap scen"'));
+      const foot = scen.slice(scen.indexOf('<p class="hint note-print">'), scen.indexOf('</p>', scen.indexOf('<p class="hint note-print">')));
+      const hasHigh = />Upper market price</.test(scen.slice(0, scen.indexOf('</table>'))), hasQuick = />Competitive price</.test(scen.slice(0, scen.indexOf('</table>')));
+      assert.equal(/“Upper market price” is/.test(foot), hasHigh, m.id); assert.equal(/“Competitive price” is/.test(foot), hasQuick, m.id);
+      if (hasHigh && hasQuick) both++; if (!hasHigh && !hasQuick) none++;
+    }
+    assert.ok(both >= 1, 'pages with both rows');
+  });
+  test('FAQ: "lowering the price" only from "slightly above"; "days without enquiries" only when the listing is quiet', () => {
+    for (const m of models) {
+      const page = renderClient(G.renderReport_(m)), silent = m.leads.daysSinceLast !== null && m.leads.daysSinceLast >= G.getConfig_().SWEEP_FIRST_DAY;
+      if (m.price.published) assert.equal(/Does lowering the price mean losing money\?/.test(page), m.price.tier >= 5, m.id);
+      assert.equal(/Why do the days without enquiries matter\?/.test(page), silent, m.id);
+    }
+  });
+  test('unticking a comparable: recommendation and next steps move together to the same proposal, with its size', () => {
+    let checked = 0;
+    for (const m of pub.filter(x => x.price.tier >= 7 && x.visibility.published && x.comparables.rows.length > 10)) {
+      const c = liveClient(G.renderReport_(m)); c.tick(0, false);
+      const html = c.html(), adv = html.slice(html.indexOf('class="advice"'), html.indexOf('</section>', html.indexOf('class="advice"')));
+      const plan = html.slice(html.indexOf('<ol class="plan">'), html.indexOf('</ol>', html.indexOf('<ol class="plan">')));
+      const t = (plan.match(/towards (€\d{1,3}(?:,\d{3})*)/) || [])[1];
+      if (!t) continue;
+      checked++;
+      assert.ok(adv.replace(/\u00a0/g, ' ').includes(t + ' (€'), m.id + ': same target ' + t + ' with its size');
+      assert.doesNotMatch(plan, /data-k="plan/, m.id + ': not editable while it follows the selection');
+    }
+    assert.ok(checked >= 3, 'cases ' + checked);
+  });
+  test('unticking everything: "competitive price" is no longer listed as a strength; the agent\'s edits are said to be hidden', () => {
+    const m = pub.find(x => x.strengths.includes('priceCompetitive'));
+    const k = 'brisa-report:' + m.id + ':' + m.generatedOn + ':' + djb(JSON.stringify(m.texts)) + ':edit:en:intro';
+    const c = liveClient(G.renderReport_(m), { storage: { [k]: 'Edited intro' } });
+    assert.match(c.html(), /strength\d" class|data-k="strength/);
+    const before = c.html().match(/<div class="strengths">[\s\S]*?<\/ul>/)[0];
+    c.click({ act: 'none' });
+    const after = c.html(), st = (after.match(/<div class="strengths">[\s\S]*?<\/ul>/) || [''])[0];
+    assert.ok(st.length < before.length, 'the price strength is gone');
+    assert.match(after, /shown again when every similar home is selected/);
+  });
+  test('page accessibility: skip target focusable, tables are labelled regions with captions, language buttons named, light colour scheme', () => {
+    const m = pub[0], html = G.renderReport_(m), page = renderClient(html);
+    assert.match(html, /<meta name="color-scheme" content="light">/);
+    assert.match(page, /<h2 id="h-sum" tabindex="-1">/);
+    assert.match(page, /class="tbl-wrap scen" tabindex="0" role="region" aria-label="[^"]+"><table><caption class="sr">/);
+    assert.match(page, /class="tbl-wrap" tabindex="0" role="region" aria-label="[^"]+"><table><caption class="sr">/);
+    assert.match(page, /data-lang="es" lang="es" aria-label="Español"/);
+    assert.match(page, /<th scope="col" class="srt/);
+    assert.match(page, /<svg class="chart" viewBox="[^"]+" role="group"/, 'weekly chart: a group of labelled bars');
+    assert.match(page, /role="img" aria-label="Your home among similar homes\. Market price/);
+    assert.match(page, /class="halo"/, '"Your home" label with a halo');
+    assert.match(page, /<span class="screen-only"> Click a dot/, 'mouse wording without a touch screen');
+    assert.match(client, /pointer:coarse/);
+  });
+  test('styles: 32 px targets, no 10.5 px labels, short scale labels up to 1040 px and in print, headers kept with their text in print', () => {
+    assert.doesNotMatch(styles, /font-size:10\.5px/);
+    assert.match(styles, /th\.srt button\.sort\{[^}]*min-height:36px/);
+    assert.match(styles, /summary\{[^}]*min-height:32px/);
+    assert.match(styles, /@media screen and \(max-width:1040px\)\{\s*\.scale \.long\{display:none\}/);
+    const pr = styles.slice(styles.indexOf('@media print'));
+    assert.match(pr, /section>header\{break-after:avoid\}|h2,section>header\{break-after:avoid\}/);
+    assert.match(pr, /section>header\+\*/); assert.match(pr, /\.scale \.long\{display:none\}/);
+    assert.match(styles, /\.scen \.c-vs\{display:none\}\.scen \.sub\.nar\{display:block\}/, 'phones: the % under the price');
+  });
+  test('comparables text: the duplicates are mentioned only when some were removed', () => {
+    for (const m of models.filter(x => x.comparables)) for (const lang of ['en', 'es']) {
+      assert.doesNotMatch(m.texts[lang].comparables, /\(0 /, m.id);
+      if (m.comparables.stats.duplicates) assert.match(m.texts[lang].comparables, /duplicate|duplicad/, m.id);
+    }
+  });
+  test('demo page: an English sample report first, dates as the sheet shows them, nothing cut, canonical and site name', () => {
+    const page = readFileSync(new URL('../demo/index.html', import.meta.url), 'utf8');
+    const first = page.match(/<a class="card" href="reports\/([^"]+)"/)[1];
+    assert.match(first, /_en\.html$/, first);
+    assert.doesNotMatch(page, /GMT[+-]\d{4}/, 'no raw JavaScript dates');
+    assert.match(page, /<link rel="canonical"/); assert.match(page, /og:site_name/); assert.match(page, /og:locale/);
+    assert.match(page, />README en español</); assert.match(page, /id="more"/);
+  });
+  test('form headers of a Spanish Google Form are recognised (Estado, Idioma, Referencia)', () => {
+    const H = G.headerIndex_(['Marca temporal', 'Dirección de correo electrónico', 'Referencia', 'Idioma', 'Motivo', 'Estado']);
+    assert.deepEqual([H.timestamp, H.agent_email, H.property_id, H.language, H.status], [0, 1, 2, 3, 5]);
+  });
+  test('wording: Spanish tier labels say "del mercado"; small fixes stay', () => {
+    const es = G.PRICE_TIERS.map(t => t.label.es);
+    for (const l of es.filter(x => /^(Ligeramente|Claramente|Muy) por (debajo|encima)$/.test(x))) assert.fail('label without "del mercado": ' + l);
+    assert.equal(G.REPORT_UI.en.scMoreNone, '0 of 10 similar');
+    assert.match(G.OWNER_TEXTS.strengths.firstPosition.es, /en primer lugar/);
+    assert.match(G.EMAIL_TEXTS.kpi.last.en, /^last one /);
   });
 }
 

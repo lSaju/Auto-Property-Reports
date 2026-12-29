@@ -22,6 +22,10 @@ var OUTBOX_HEADERS = ['batch_id', 'created_at', 'status', 'kind', 'property_id',
                       'request_ts', 'claimed_at', 'attempts'];
 var RUN_LOG_HEADERS = ['run_id', 'started', 'finished', 'form_jobs', 'sweep_jobs', 'reports', 'errors', 'price_not_published',
                        'batches', 'bq_bytes', 'bq_cost_usd'];
+// Columns Google Sheets must keep as plain text: a date-looking string written to a normal cell becomes a real date,
+// and a Date read back never equals "2026-12-07" or the form timestamp (a second run would then queue every e-mail again)
+var OUTBOX_TEXT_COLS = ['created_at', 'request_ts', 'claimed_at', 'sent_at'];
+var RUN_LOG_TEXT_COLS = ['run_id', 'started', 'finished'];
 var PROP = { RUN: 'RUN_STATE' };
 var LOG_LINES_ = [];
 
@@ -44,8 +48,9 @@ function dailyRun() {
 
 function continueRun() {
   var t0 = Date.now();
-  deleteTriggers_('continueRun');
-  withLock_(function () { if (getRunState_()) processBatch_(t0); });
+  // The triggers are removed only once the lock is ours: a continuation that fires while another execution holds the
+  // lock must not delete that execution's watchdog (the run would then never resume if it is stopped)
+  withLock_(function () { deleteTriggers_('continueRun'); if (getRunState_()) processBatch_(t0); });
 }
 
 /**
@@ -67,7 +72,7 @@ function abandonRun_(st) {
   setRunState_(null);
 }
 
-/** Installs the daily trigger (run once by hand from the editor or the menu). */
+/** Installs the daily trigger (run once by hand from the editor, or from the menu when the script is bound to a sheet). */
 function installTriggers() {
   var c = getConfig_();
   deleteTriggers_('dailyRun');
@@ -106,12 +111,16 @@ function prepareRun_() {
     // A request is known by its form timestamp (as the sheet displays it, which is what n8n reads), not by its row:
     // rows move when someone sorts or deletes lines in the response sheet. The row number is kept for people.
     var shown = H.timestamp >= 0 ? range.getDisplayValues() : null;
-    var inOutbox = outboxRequestRows_(), perKey = {}, perRequester = {};
+    // The daily limits count what earlier runs of the same day already queued (a second run by hand gets no fresh allowance)
+    var inOutbox = outboxRequestRows_(), perKey = {}, perRequester = {}, used = formRowsToday_(), already = used.total;
     for (var r = 1; r < values.length; r++) {
       var status = String(values[r][H.status]).trim(), ts = shown ? String(shown[r][H.timestamp]).trim() : '';
+      // Google Forms leaves Status empty on a new response (it is not a question): an empty status is a new request.
+      // A completely empty line (no property) is skipped silently.
+      if (status === '' && String(values[r][H.property_id]).trim() === '') continue;
       // "In queue" with no e-mail in the outbox: a run marked it and then stopped before queuing it. It is retried.
       if (status === REQ_STATUS.QUEUED && !(ts ? inOutbox.ts[ts] : inOutbox.row[r + 1])) log_('WARN  Row ' + (r + 1) + ' was left "In queue" without a report: retrying it');
-      else if (status !== REQ_STATUS.PENDING) continue;
+      else if (status !== REQ_STATUS.PENDING && status !== '') continue;
       var pid = String(values[r][H.property_id]).trim().toUpperCase();
       if (!idx.properties[pid]) { marks.push([r + 1, REQ_STATUS.NOT_FOUND]); log_('WARN  Row ' + (r + 1) + ': ' + pid + ' not in the portfolio'); continue; }
       // The form's e-mail field is typed by people: only company addresses receive a report; otherwise it goes to the listing agent
@@ -120,7 +129,7 @@ function prepareRun_() {
       // One report per property and requester per day: repeated submissions are marked, not sent again
       var key = pid + '|' + (requester || '-'), who = requester || '-';
       if (perKey[key]) { marks.push([r + 1, REQ_STATUS.DUPLICATE]); log_('INFO  Row ' + (r + 1) + ': same request as row ' + perKey[key] + ', marked Duplicate'); continue; }
-      if (jobs.length >= c.MAX_FORM_REPORTS_PER_DAY || (perRequester[who] || 0) >= c.MAX_FORM_REPORTS_PER_REQUESTER) {
+      if (already + jobs.length >= c.MAX_FORM_REPORTS_PER_DAY || (used.by[who] || 0) + (perRequester[who] || 0) >= c.MAX_FORM_REPORTS_PER_REQUESTER) {
         log_('WARN  Row ' + (r + 1) + ': daily limit of form reports reached, it stays Pending for tomorrow'); continue;
       }
       perKey[key] = r + 1; perRequester[who] = (perRequester[who] || 0) + 1;
@@ -158,7 +167,7 @@ function outboxRequestRows_() {
   var out = { ts: {}, row: {} };
   outboxRows_().forEach(function (o) {
     if (o.status === 'ERROR') return;
-    if (o.request_ts !== '' && o.request_ts !== undefined) out.ts[String(o.request_ts)] = true;
+    if (o.request_ts !== '') out.ts[o.request_ts] = true;
     if (o.request_row !== '' && o.request_row !== undefined) out.row[Number(o.request_row)] = true;
   });
   return out;
@@ -167,9 +176,28 @@ function outboxRequestRows_() {
 /** Properties with an e-mail created today (any status but ERROR). */
 function outboxToday_() {
   var today = isoDate_(todayMs_()), out = {};
-  outboxRows_().forEach(function (o) { if (String(o.created_at) === today && o.status !== 'ERROR') out[String(o.property_id)] = true; });
+  outboxRows_().forEach(function (o) { if (o.created_at === today && o.status !== 'ERROR') out[String(o.property_id)] = true; });
   return out;
 }
+
+/** Form reports already queued today, in total and per requester (the "to" of a form e-mail is the requester or the agent). */
+function formRowsToday_() {
+  var today = isoDate_(todayMs_()), out = { total: 0, by: {} };
+  outboxRows_().forEach(function (o) {
+    if (o.created_at !== today || o.kind !== 'form' || o.status === 'ERROR') return;
+    out.total++;
+    var who = allowedRequester_(o.to) || '-'; out.by[who] = (out.by[who] || 0) + 1;
+  });
+  return out;
+}
+
+/**
+ * A cell as the text the code compares: an older outbox (or a sheet without plain-text columns) returns real dates,
+ * which are turned back into the strings this code wrote ('2026-12-07', '2026-12-05 10:42:00').
+ */
+function isDateCell_(v) { return Object.prototype.toString.call(v) === '[object Date]' && !isNaN(v.getTime()); }
+function sheetDay_(v) { return isDateCell_(v) ? Utilities.formatDate(v, getConfig_().TIMEZONE, 'yyyy-MM-dd') : String(v === undefined || v === null ? '' : v).trim(); }
+function sheetStamp_(v) { return isDateCell_(v) ? Utilities.formatDate(v, getConfig_().TIMEZONE, 'yyyy-MM-dd HH:mm:ss') : String(v === undefined || v === null ? '' : v).trim(); }
 
 /** Outbox rows as objects; an empty list when there is no outbox yet. */
 function outboxRows_() {
@@ -178,7 +206,11 @@ function outboxRows_() {
     var sh = SpreadsheetApp.openById(c.QUEUE_SHEET_ID).getSheetByName(c.QUEUE_TAB);
     if (!sh || sh.getLastRow() < 2) return [];
     var v = sh.getDataRange().getValues(), h = v[0];
-    return v.slice(1).map(function (row) { var o = {}; h.forEach(function (k, i) { o[k] = row[i]; }); o.status = String(o.status); return o; });
+    return v.slice(1).map(function (row) {
+      var o = {}; h.forEach(function (k, i) { o[k] = row[i]; });
+      o.status = String(o.status); o.kind = String(o.kind || ''); o.created_at = sheetDay_(o.created_at); o.request_ts = sheetStamp_(o.request_ts);
+      return o;
+    });
   } catch (e) { log_('WARN  Outbox not readable: ' + e.message); return []; }
 }
 
@@ -206,7 +238,7 @@ function processBatch_(t0) {
   var folder = DriveApp.getFolderById(st.folderId);
   var jobs = readJson_(folder, '_jobs_' + st.runId + '.json') || [];
   var idx = indexData_(loadDayData_(folder));
-  var outbox = sheet_(c.QUEUE_SHEET_ID, c.QUEUE_TAB, OUTBOX_HEADERS);
+  var outbox = sheet_(c.QUEUE_SHEET_ID, c.QUEUE_TAB, OUTBOX_HEADERS, OUTBOX_TEXT_COLS);
   st.batches++;
   for (var done = 0; st.cursor < jobs.length; done++) {
     if (done > 0 && Date.now() - t0 > c.BATCH_SECONDS * 1000) break;
@@ -253,7 +285,7 @@ function finaliseRun_(st) {
   try {
     // Local time of the office (TIMEZONE); "finished" adds the real time the run took
     var finished = st.started + Math.max(Date.now() - (st.t0 || Date.now()), 0);
-    sheet_(c.QUEUE_SHEET_ID, c.RUN_LOG_TAB, RUN_LOG_HEADERS).appendRow([st.runId, localStamp_(st.started), localStamp_(finished),
+    sheet_(c.QUEUE_SHEET_ID, c.RUN_LOG_TAB, RUN_LOG_HEADERS, RUN_LOG_TEXT_COLS).appendRow([st.runId, localStamp_(st.started), localStamp_(finished),
       st.formJobs, st.sweepJobs, st.reports, st.errors, st.notPublished, st.batches, st.bytes, cost]);
   } catch (e) { log_('WARN  Run log not written: ' + e.message); }
   try { purgeOldFolders_(); } catch (e) { log_('WARN  Retention skipped: ' + e.message); }
@@ -312,13 +344,21 @@ function purgeOutbox_() {
   if (!sh || sh.getLastRow() < 2 || !(c.OUTBOX_KEEP_DAYS > 0)) return;
   var v = sh.getDataRange().getValues(), h = v[0], limit = todayMs_() - c.OUTBOX_KEEP_DAYS * DAY_MS, n = 0;
   var blank = ['to', 'cc', 'bcc', 'subject', 'body_html', 'file_url'].map(function (k) { return h.indexOf(k); }).filter(function (i) { return i >= 0; });
+  var errCol = h.indexOf('error');
   for (var r = 1; r < v.length; r++) {
-    if (!/^(SENT|ERROR|SENDING)$/.test(String(v[r][h.indexOf('status')])) || !(parseDate_(v[r][h.indexOf('created_at')]) < limit)) continue;
-    if (!blank.some(function (i) { return v[r][i] !== ''; })) continue;
-    blank.forEach(function (i) { sh.getRange(r + 1, i + 1).setValue(''); }); n++;
+    if (!/^(SENT|ERROR|SENDING)$/.test(String(v[r][h.indexOf('status')])) || !(parseDate_(sheetDay_(v[r][h.indexOf('created_at')])) < limit)) continue;
+    // The error text stays (it is the audit trail) but loses the addresses n8n writes into it ("recipient x@domain")
+    var err = errCol >= 0 ? String(v[r][errCol]) : '', masked = maskEmails_(err);
+    if (!blank.some(function (i) { return v[r][i] !== ''; }) && masked === err) continue;
+    blank.forEach(function (i) { if (v[r][i] !== '') sh.getRange(r + 1, i + 1).setValue(''); });
+    if (masked !== err) sh.getRange(r + 1, errCol + 1).setValue(masked);
+    n++;
   }
   if (n) log_('INFO  ' + n + ' e-mail(s) older than ' + c.OUTBOX_KEEP_DAYS + ' days blanked in the outbox');
 }
+
+/** "recipient ana.lopez@gmail.com" -> "recipient …@gmail.com": the domain is enough to understand an error. */
+function maskEmails_(s) { return String(s).replace(/[^\s@<>"'(),;:]+@([a-z0-9-]+(\.[a-z0-9-]+)+)/gi, '…@$1'); }
 
 /** 'yyyy-MM-dd HH:mm:ss' in the office's time zone. With FIXED_NOW the clock is already the office's wall clock. */
 function localStamp_(ms) {
@@ -383,8 +423,8 @@ function writeJson_(folder, name, obj) {
   if (it.hasNext()) it.next().setContent(s); else folder.createFile(name, s, MimeType.PLAIN_TEXT);
 }
 
-/** Opens a tab; creates it with headers when it does not exist (outbox and run log). */
-function sheet_(spreadsheetId, tab, headers) {
+/** Opens a tab; creates it with headers when it does not exist (outbox and run log). textCols: columns kept as plain text. */
+function sheet_(spreadsheetId, tab, headers, textCols) {
   var ss = SpreadsheetApp.openById(spreadsheetId), sh = ss.getSheetByName(tab);
   if (!sh) {
     if (!headers) throw new Error('Missing tab: ' + tab);
@@ -395,6 +435,8 @@ function sheet_(spreadsheetId, tab, headers) {
     if (headers.slice(0, have.length).every(function (h, i) { return h === have[i]; })) sh.getRange(1, have.length + 1, 1, headers.length - have.length).setValues([headers.slice(have.length)]);
     else throw new Error('Tab ' + tab + ': unexpected columns, expected ' + headers.join(', '));
   }
+  // Plain text ('@') on the whole column, new rows included: Sheets would otherwise turn "2026-12-07" into a date
+  (textCols || []).forEach(function (k) { var i = headers.indexOf(k); if (i >= 0) sh.getRange(1, i + 1, sh.getMaxRows(), 1).setNumberFormat('@'); });
   return sh;
 }
 
@@ -402,7 +444,7 @@ function sheet_(spreadsheetId, tab, headers) {
 function headerIndex_(row) {
   // Accents dropped first, so the Spanish headers of Google Forms ("Dirección de correo electrónico") match too
   var norm = row.map(function (h) { return String(h).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, ''); }), H = {};
-  var want = { status: ['status'], property_id: ['propertyid', 'property', 'reference'], language: ['language', 'reportlanguage'],
+  var want = { status: ['status', 'estado'], property_id: ['propertyid', 'property', 'reference', 'referencia', 'inmueble'], language: ['language', 'reportlanguage', 'idioma'],
                // The address Google Forms verifies ("Email address", collected from the signed-in account) wins over one typed in a question
                agent_email: ['emailaddress', 'direcciondecorreoelectronico', 'agentemail', 'email', 'correoelectronico'], timestamp: ['timestamp', 'marcatemporal'] };
   var optional = { timestamp: true };

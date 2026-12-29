@@ -39,14 +39,19 @@ const reports = outbox.map((r, i) => {
     rec: m.texts.en.recommendation, why: r.kind === 'sweep' ? `Sent automatically: ${m.leads.daysSinceLast} days without enquiries` : 'Requested by the agent through the form' };
 });
 
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Sheets hands back real dates for date-looking cells (the form's Timestamp): shown in office time, as the sheet shows them
+const isDate = v => Object.prototype.toString.call(v) === '[object Date]';
+const MADRID = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+const cell = v => isDate(v) ? MADRID.format(v) : v;
+const esc = s => String(cell(s) ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const table = (rows, cols, render = {}, num = []) => '<div class="tbl"><table><thead><tr>' + cols.map(c => `<th class="${num.includes(c) ? 'num' : ''}">${esc(c)}</th>`).join('') + '</tr></thead><tbody>' +
   rows.map((r, i) => '<tr>' + cols.map(c => `<td class="${num.includes(c) ? 'num' : ''}">${render[c] ? render[c](r[c], r, i) : esc(r[c])}</td>`).join('') + '</tr>').join('') + '</tbody></table></div>';
 const STATUS = { pending: '#a07a45', 'in queue': '#17324a', done: '#4f6b57', 'not found': '#8f3b2e', sent: '#4f6b57', error: '#8f3b2e' };
 const badge = s => `<span class="st"><i style="background:${STATUS[String(s).toLowerCase()] || '#9aa0a5'}"></i>${esc(s)}</span>`;
 const LOGO = '<svg viewBox="0 0 40 40" aria-hidden="true"><rect x=".5" y=".5" width="39" height="39" fill="none" stroke="#fff" stroke-opacity=".7"/><path d="M9 24c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0" fill="none" stroke="#d9c6a5" stroke-width="1.4"/><path d="M9 18c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0" fill="none" stroke="#fff" stroke-width="1.4"/></svg>';
 const run = runLog[0] || {};
-const featured = reports.find(r => r.property_id === 'BH-1043') || reports[0];
+// The page is in English: the first card opens an English report of a flat clearly above the market (what the card describes)
+const featured = reports.find(r => r.lang === 'en' && r.m.property.type === 'flat' && r.m.price.published && r.m.price.tier >= 7) || reports.find(r => r.lang === 'en') || reports[0];
 // Links to GitHub (GitHub Pages would download .gs files and has no folder listings)
 const GH = 'https://github.com/lSaju/Auto-Property-Reports/';
 const TESTS = (readFileSync(join(ROOT, 'tests', 'run.mjs'), 'utf8').match(/^\s*test\(/gm) || []).length;
@@ -68,7 +73,8 @@ const html = `<!DOCTYPE html>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%2317324a'/%3E%3Cpath d='M9 24c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0' fill='none' stroke='%23d9c6a5' stroke-width='2'/%3E%3Cpath d='M9 18c3.7-3.6 7.3-3.6 11 0s7.3 3.6 11 0' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
 <title>Brisa Homes · Automated market reports · Demo</title>
 <meta name="description" content="Interactive demo of an automated market-report system for a real-estate agency: open a sample owner report, the e-mails agents receive and the daily run that produces them. Fictitious data.">
-<meta property="og:type" content="website"><meta property="og:title" content="Automated market reports for a real-estate agency · Demo">
+<link rel="canonical" href="https://lsaju.github.io/Auto-Property-Reports/demo/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Auto-Property-Reports"><meta property="og:locale" content="en_GB"><meta property="og:title" content="Automated market reports for a real-estate agency · Demo">
 <meta property="og:description" content="Owner-ready market reports produced every morning from the agency's own data: price against similar homes, buyer interest, visibility and next steps. Fictitious data.">
 <meta property="og:url" content="https://lsaju.github.io/Auto-Property-Reports/demo/"><meta property="og:image" content="https://lsaju.github.io/Auto-Property-Reports/assets/og-image.png">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="First page of a sample market report: price against similar homes, enquiries and next steps">
@@ -129,6 +135,7 @@ a.card:hover{border-color:var(--brass);box-shadow:0 6px 18px rgba(27,35,42,.07)}
 .panel{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:24px 28px}
 .mailbox{display:grid;grid-template-columns:360px 1fr;gap:0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:#fff}
 .list{border-right:1px solid var(--line);max-height:780px;overflow:auto}
+.list .more{position:sticky;bottom:0;background:linear-gradient(rgba(255,255,255,0),#fff 45%);padding:18px 18px 10px;font-size:12px;color:var(--muted);text-align:center}
 .list button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line-soft);background:#fff;padding:14px 18px;cursor:pointer;font:inherit;color:inherit;border-left:3px solid transparent}
 .list button:hover{background:var(--tile)}.list button.on{border-left-color:var(--brass);background:var(--tile)}
 .list .k{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
@@ -170,7 +177,7 @@ footer{max-width:1160px;margin:0 auto;padding:0 28px 40px;display:flex;justify-c
 <a class="skip" href="#start">Skip to the demo</a>
 <header class="top"><div class="in"><div class="brand">${LOGO}<div class="wm">Brisa<small>Homes</small></div></div>
 <nav aria-label="Sections"><a href="#start">Start here</a><a href="#reports">Reports</a><a href="#emails">E-mails</a><a href="#run">Daily run</a><a href="#code">Code</a></nav></div></header>
-<div class="demo-note"><div class="in"><b>Demo with fictitious data.</b> Brisa Homes, its people, addresses and figures are invented. Everything on this page was produced by running the real code of this repository. <a href="${GH}blob/main/README.es.md" hreflang="es" lang="es">Leer en español</a></div></div>
+<div class="demo-note"><div class="in"><b>Demo with fictitious data.</b> Brisa Homes, its people, addresses and figures are invented. Everything on this page was produced by running the real code of this repository. <a href="${GH}blob/main/README.es.md" hreflang="es" lang="es">README en español</a></div></div>
 <main>
 
 <section class="hero" aria-labelledby="what">
@@ -200,8 +207,8 @@ footer{max-width:1160px;margin:0 auto;padding:0 28px 40px;display:flex;justify-c
 <div class="body"><div class="tier"><i style="background:${r.color}"></i>${esc(r.tier)}</div><div class="dev">${esc(r.dev)}</div><p class="rec">${esc(r.rec)}</p><div class="why">${esc(r.why)}</div></div>
 <div class="foot"><a class="btn primary" href="reports/${esc(r.file_name)}" target="_blank" aria-label="Open report ${esc(r.property_id)} (${esc(r.lang.toUpperCase())}, opens in a new tab)">Open report</a><button class="btn" data-mail="${r.i}" aria-label="See the e-mail for ${esc(r.property_id)}">See e-mail</button></div></article>`).join('')}</div>
 
-<h2 id="emails">E-mails sent to agents</h2><p class="sub">One e-mail per report, written by Apps Script into an outbox and sent by n8n through Gmail. Select one to preview it.</p>
-<div class="mailbox"><div class="list" role="group" aria-label="E-mails">${outbox.map((r, i) => `<button data-i="${i}" class="${i ? '' : 'on'}"${i ? '' : ' aria-current="true"'}><div class="k">${r.kind === 'sweep' ? 'Automatic · no enquiries' : 'Requested by agent'} · ${esc(r.lang.toUpperCase())}</div><div class="s">${esc(r.subject)}</div><div class="t">To ${esc(r.to)}</div></button>`).join('')}</div>
+<h2 id="emails">E-mails sent to agents</h2><p class="sub">One e-mail per report, written by Apps Script into an outbox and sent by n8n through Gmail. Select any of the ${outbox.length} to preview it.</p>
+<div class="mailbox"><div class="list" role="group" aria-label="E-mails">${outbox.map((r, i) => `<button data-i="${i}" class="${i ? '' : 'on'}"${i ? '' : ' aria-current="true"'}><div class="k">${r.kind === 'sweep' ? 'Automatic · no enquiries' : 'Requested by agent'} · ${esc(r.lang.toUpperCase())}</div><div class="s">${esc(r.subject)}</div><div class="t">To ${esc(r.to)}</div></button>`).join('')}<div class="more" id="more" aria-hidden="true">${outbox.length} e-mails · scroll the list for more</div></div>
 <div class="viewer"><div class="hdrs" id="hdr"></div><iframe id="mail" title="E-mail preview" sandbox="allow-same-origin"></iframe></div></div>
 
 <h2 id="run">The daily run</h2><p class="sub">What happens every morning between 9 and 10 (office time), and what it leaves behind.</p>
@@ -224,8 +231,8 @@ ${table(after.map((r, i) => ({ ...r, Status: badge(before[i].Status) + (before[i
   ['Timestamp', 'Agent email', 'Property ID', 'Language', 'Reason', 'Status'], { Status: v => v })}
 <h3 class="mini">Outbox</h3><p class="mini">The sheet the mailer reads. Status changes to SENT once delivered.</p>
 ${table(outbox, ['kind', 'property_id', 'lang', 'to', 'cc', 'subject', 'price_published', 'status'], { status: badge })}
-<h3 class="mini">Run log</h3><p class="mini">One row per daily run, in office time, including the warehouse data processed and its cost. The demo reads sample data, so it processes 0 bytes, and it runs in a few seconds, so “started” and “finished” are almost the same. A real portfolio of a few hundred listings processes 2–3 GB a day: about 1–2 cents at on-demand prices, and $0 while the month stays inside BigQuery’s free 1 TB.</p>
-${table(runLog, Object.keys(run), {}, ['form_jobs', 'sweep_jobs', 'reports', 'errors', 'price_not_published', 'batches', 'bq_bytes', 'bq_cost_usd']).replace('<div class="tbl">', '<div class="tbl log">')}
+<h3 class="mini">Run log</h3><p class="mini">One row per daily run (this run’s row is shown as a list), in office time, including the warehouse data processed and its cost. The demo reads sample data, so it processes 0 bytes, and it runs in a few seconds, so “started” and “finished” are almost the same. A real portfolio of a few hundred listings processes 2–3 GB a day: about 1–2 cents at on-demand prices, and $0 while the month stays inside BigQuery’s free 1 TB.</p>
+${table(Object.keys(run).map(k => ({ Column: k, Value: run[k] })), ['Column', 'Value'], {}, ['Value']).replace('<div class="tbl">', '<div class="tbl log">')}
 <h3 class="mini">Execution log</h3><p class="mini">What Apps Script writes to its log during the run.</p>
 <pre>${esc(LOG.join('\n'))}</pre>
 
@@ -238,7 +245,11 @@ const MAILS = ${JSON.stringify(outbox.map(r => ({ html: r.body_html, to: r.to, c
 const e = s => String(s || '—').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // The preview grows to the e-mail's height (the frame runs no scripts: same origin only lets this page measure it)
 const fr=document.getElementById('mail');
-fr.addEventListener('load',()=>{try{const d=fr.contentDocument;if(d&&d.body)fr.style.height=Math.max(400,d.documentElement.scrollHeight)+'px';}catch(x){}});
+const list=document.querySelector('.list'),more=document.getElementById('more'),wide=()=>!matchMedia('(max-width:900px)').matches;
+// The list is as tall as the preview beside it, so no e-mail hides below a short preview; the hint goes at the end of the list
+const fit=()=>{list.style.maxHeight=wide()?Math.max(480,document.querySelector('.viewer').offsetHeight)+'px':'420px';more.style.display=list.scrollHeight-list.scrollTop-list.clientHeight>4?'':'none';};
+list.addEventListener('scroll',fit,{passive:true});addEventListener('resize',fit);
+fr.addEventListener('load',()=>{try{const d=fr.contentDocument;if(d&&d.body)fr.style.height=Math.max(400,d.documentElement.scrollHeight)+'px';}catch(x){}fit();});
 function show(i){const m=MAILS[i];fr.srcdoc='<body style="margin:0">'+m.html+'</body>';
   document.getElementById('hdr').innerHTML='<div><b>To</b>'+e(m.to)+'</div><div><b>Cc</b>'+e(m.cc)+'</div><div><b>Subject</b>'+e(m.subject)+'</div><div><b>Attachment</b>'+e(m.file)+'</div>';
   document.querySelectorAll('.list button').forEach(b=>{const on=+b.dataset.i===i;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');});}

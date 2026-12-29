@@ -77,12 +77,13 @@ function buildEmail_(model, job) {
       '<div style="font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:' + MUTED + '">' + esc_(tr_(E.proposalTitle, lang)) + '</div>' +
       '<div style="font-family:' + SERIF + ';font-size:26px;color:' + INK + ';margin-top:4px">' + esc_(eur(Pr.target)) + '</div>' +
       '<div style="font-size:12.5px;color:' + MUTED + ';margin-top:2px">' + esc_(fill_(tr_(E.proposalSub, lang), { diff: fmtInt_(P.price - Pr.target, lang), pct: fmtPct_(100 * cut, lang, 1), where: where })) + '</div></td></tr></table>';
-  } else diag = label(tr_(E.diagnosisTitle, lang)) + '<p style="margin:0;font-size:15px;line-height:1.65">' + esc_(fill_(tr_(E.notPublished, lang), { reason: tr_(Pr.reason, lang) })) + '</p>';
+  } else diag = label(tr_(E.diagnosisTitle, lang)) + '<p style="margin:0;font-size:15px;line-height:1.65">' + esc_(fill_(tr_(Pr.reasonKey === 'large' ? E.notPublishedLarge : E.notPublished, lang), { reason: tr_(Pr.reason, lang) })) + '</p>';
 
   // Talking points: only facts that are in the report
   var pts = [];
   if (Pr.published) {
-    pts.push(fill_(tr_(E.points.range, lang), { lo: fmtInt_(Pr.p25, lang), hi: fmtInt_(Pr.p75, lang), unit: fmtInt_(P.unit, lang) }));
+    // Inside the range but well above its centre: the point says both, so the owner is not handed the counter-argument
+    pts.push(fill_(tr_(Pr.insideRange ? E.points.rangeInside : E.points.range, lang), { lo: fmtInt_(Pr.p25, lang), hi: fmtInt_(Pr.p75, lang), unit: fmtInt_(P.unit, lang), pct: fmtPct_(100 * Pr.deviation, lang, 1) }));
     if (propose) pts.push(fill_(tr_(E.points.target, lang), { target: eur(Pr.target), where: where }));
     if (model.absorption && Pr.tier >= 5) pts.push(fill_(tr_(E.points.absorption, lang), { inDays: model.absorption.inLine.medianDays, abDays: model.absorption.above.medianDays }));
     if (model.closings && model.closings.margin !== null && model.closings.margin !== undefined && Pr.tier >= 5) pts.push(fill_(tr_(E.points.margin, lang), { district: P.district, margin: fmtPct_(model.closings.margin, lang, 1) }));

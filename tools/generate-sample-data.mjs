@@ -28,7 +28,8 @@ const TOWNS = [
   { town: 'Monteluz', lat: 40.0100, lon: 1.6700, districts: [['Parque', 0.98], ['Estación', 0.89], ['Colinas', 1.12]] },
 ];
 const BASE = { flat: 3150, house: 2750, country: 2050 };
-const SUBTYPES = { flat: ['apartment', 'apartment', 'apartment', 'penthouse', 'duplex', 'studio'], house: ['detached', 'detached', 'semi-detached', 'terraced'], country: ['country house'] };
+// About one flat in twelve is a studio, as in a typical coastal market
+const SUBTYPES = { flat: ['apartment', 'apartment', 'apartment', 'apartment', 'apartment', 'apartment', 'apartment', 'penthouse', 'penthouse', 'duplex', 'duplex', 'studio'], house: ['detached', 'detached', 'semi-detached', 'terraced'], country: ['country house'] };
 const CONDITIONS = ['good', 'good', 'good', 'renovate', 'new'];
 const AREA = { flat: [55, 160], house: [130, 380], country: [180, 520] };
 const SOURCES = ['Portal A', 'Portal B', 'Portal C', 'Agency websites'];
@@ -96,11 +97,20 @@ for (const t of TOWNS) t.districts.forEach(([district, factor], di) => {
         listing_url: active ? 'https://market-feed.example/home/' + mid : null,
       };
       rec.bathrooms = bathsFor(rec.bedrooms, gauss() * 0.4);
-      rec.price_per_sqm = r2(rec.price / area);
+      // Studios are small and have no separate bedroom (or one): 28-50 m², priced per m² like a small flat (no extra random draw,
+      // so the rest of the feed stays the same)
+      if (rec.subtype === 'studio') {
+        const sa = Math.round(28 + 22 * (area - AREA.flat[0]) / (AREA.flat[1] - AREA.flat[0]));
+        rec.price = Math.round(ppsqm * Math.pow(sa / area, -0.16) * sa / 1000) * 1000;
+        rec.total_area = sa; rec.bedrooms = sa < 40 ? 0 : 1; rec.bathrooms = 1;
+      }
+      rec.price_per_sqm = r2(rec.price / rec.total_area);
       rec.portal_state = rec.portal_ad_id ? (active ? 'active' : 'inactive') : null;
       market.push(rec);
       // ~8 % re-published by another agency at the same spot: the engine must merge them
       if (rnd() < 0.08) market.push({ ...rec, market_id: 'MF' + (mid++), lat: +(lat + 0.00008).toFixed(6), price: Math.round(rec.price * 1.004 / 1000) * 1000, sources: 'Portal B', listings: 1, portal_ad_id: null, portal_state: null });
+      // The re-published copy's €/m² follows its own price
+      if (market[market.length - 1].market_id !== rec.market_id) { const dup = market[market.length - 1]; dup.price_per_sqm = r2(dup.price / dup.total_area); }
     }
   }
 });

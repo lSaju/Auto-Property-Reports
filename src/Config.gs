@@ -7,7 +7,6 @@ var CONFIG_DEFAULTS_ = {
   COMPANY_NAME: 'Brisa Homes',
   TEAM_NAME: { en: 'Analytics Team', es: 'Equipo de Datos' },
   SUPPORT_EMAIL: 'data@brisahomes.example',
-  REQUEST_FORM_URL: 'https://forms.example/brisa-report-request',
 
   // Where the data comes from: 'bigquery' in production, 'sample' for the demo and the tests
   DATA_SOURCE: 'sample',
@@ -23,7 +22,7 @@ var CONFIG_DEFAULTS_ = {
   REPORTS_FOLDER_ID: '',          // one sub-folder per day: YYYY-MM-DD
   RETENTION_DAYS: 7,
   DELETE_PERMANENTLY: false,      // true: old day folders are deleted for good (needs the Drive advanced service); false: Drive bin (~30 days)
-  OUTBOX_KEEP_DAYS: 30,           // SENT outbox rows older than this keep only their audit columns (recipients, subject and body are blanked)
+  OUTBOX_KEEP_DAYS: 30,           // finished (SENT, ERROR) or abandoned (SENDING) outbox rows older than this keep only their audit columns: recipients, subject and body are blanked, addresses in "error" masked
 
   // n8n sends the e-mails (Gmail node); Apps Script only queues them and pings the webhook
   N8N_WEBHOOK_URL: '',            // must be https
@@ -56,7 +55,7 @@ var CONFIG_DEFAULTS_ = {
   // Report
   DEFAULT_LANG: 'en',
   LANGS: ['en', 'es'],
-  EDIT_KEY: 'change-me',          // unlocks edit mode in the HTML report (cosmetic, not security); Script Properties (EDIT_KEY) take precedence
+  EDIT_KEY: '',                   // unlocks edit mode in the HTML report (cosmetic, not security; never reuse a real password). Empty: no edit mode. Script Properties (EDIT_KEY) take precedence
   LISTING_LINKS: true,            // "View" links to the live listings in the comparables table (the demo turns them off: its URLs are fictitious)
   LISTING_URL_PATTERN: 'https://portal.example/listing/{id}',   // the main portal's listing page; {id} = portal ad id. Empty: the feed's own URL
   NEXT_REVIEW_DAYS: 14,           // the report proposes reviewing the situation again after this many days

@@ -117,22 +117,24 @@ function buildReportModel_(propertyId, idx, opts) {
     m.price = {
       published: true, reason: null,
       reference: Math.round(refExact), p25: Math.round(ref.m2P25), p75: Math.round(ref.m2P75),
-      referenceTotal: roundTo_(ref.total, 3), target: priceTarget_(subject.price, Math.min(ref.m2P75, ref.m2Median * (1 + ENGINE_OWNER.TARGET_MAX_DEV)) * subject.area, ref.m2Median * subject.area),
+      referenceTotal: roundTo_(ref.total, 3), target: priceTarget_(subject.price, Math.min(ref.m2P75, ref.m2Median * (1 + ENGINE_OWNER.TARGET_MAX_DEV)) * subject.area, ref.m2Median * subject.area, c.SEARCH_PRICE_STEPS),
       // Unrounded figures: the page recomputes the deviation exactly as here, so report, simulator and e-mail agree
       referenceExact: refExact, unitExact: unitExact,
       deviation: dev, tier: t.index, tierKey: t.tier.key, color: t.tier.color,
       confidence: a.confidence.level
     };
     m.price.where = targetWhere_(m.price, subject.area);
+    // Overpriced against the market price but still inside the market range: the texts say so instead of implying the opposite
+    m.price.insideRange = t.index >= 6 && unitExact <= ref.m2P75;
   }
   if (a.ok) {
+    // Price withheld: the rows are sorted by distance, not by weight (the weight order would hint at the withheld price)
     var rows = a.sample.filter(function (s) { return s.weight > 0; })
-      .sort(function (x, y) { return y.weight - x.weight; }).slice(0, 120);
+      .sort(m.price.published ? function (x, y) { return y.weight - x.weight; } : function (x, y) { return x.dist - y.dist; }).slice(0, 120);
     var maxW = Math.max.apply(null, rows.map(function (r) { return r.weight; }));
     var kmLat = 111320, kmLon = 111320 * Math.cos(subject.lat * Math.PI / 180);
     m.comparables = {
       stats: comparableStats_(a.sample),
-      radiusM: roundTo_(Math.max.apply(null, rows.map(function (r) { return r.dist; })), 2),
       rows: rows.map(function (r) {
         // Position relative to the property, in metres east (x) and north (y), and distance: to 10 m for homes for sale
         // (public listings), to 100 m for withdrawn ones (no longer advertised: an approximate position is enough)
@@ -146,6 +148,8 @@ function buildReportModel_(propertyId, idx, opts) {
         return row;
       })
     };
+    // "Within X m": rounded UP to 100 m from the distances the table shows, so no home in the table is farther than the text says
+    m.comparables.radiusM = Math.ceil(Math.max.apply(null, m.comparables.rows.map(function (r) { return r.d; })) / 100) * 100;
     if (m.price.published) m.absorption = absorption_(subject, a);
   }
 
@@ -186,13 +190,26 @@ function buildReportModel_(propertyId, idx, opts) {
  * "slightly above"), rounded DOWN to 5,000 €; if that is not clearly below the asking price (wide range), the market price.
  * Never a figure equal to or above the asking price: the report must not suggest raising it.
  */
-function priceTarget_(price, p75Total, medianTotal) {
+function priceTarget_(price, p75Total, medianTotal, steps) {
   var down = function (x) { return Math.floor(x / 5000) * 5000; };
   // A proposal worth a conversation: at least MIN_CUT below the asking price (a 1 % "review" is not a review)
   var ok = function (t) { return t <= price - 5000 && (price - t) / price >= ENGINE_OWNER.MIN_CUT; };
   var t = down(p75Total);
-  if (!ok(t)) t = down(medianTotal);
-  return ok(t) ? t : null;
+  // Upper price too close to the asking price: the smallest cut worth proposing, as long as it stays at or above the market price
+  if (!ok(t)) { var minCut = down(price * (1 - ENGINE_OWNER.MIN_CUT)); t = minCut >= down(medianTotal) && minCut < t ? minCut : down(medianTotal); }
+  if (!ok(t)) return null;
+  return snapToSearch_(t, medianTotal, steps);
+}
+
+/**
+ * A proposal just above a usual "up to" search filter (405,000 € when buyers filter by "up to 400,000 €") gains no buyer
+ * searches: it moves down to that filter when the step is small (at most 2 %) and stays close to the market price.
+ * The report's script applies the same rule (targetValue).
+ */
+function snapToSearch_(t, medianTotal, steps) {
+  var sb = steps ? searchBands_(t, steps) : null;
+  if (sb && sb.below && t > sb.below && (t - sb.below) / t <= 0.02 && sb.below >= medianTotal * 0.98) return sb.below;
+  return t;
 }
 
 /** Thresholds of the owner-facing evidence. */
@@ -216,7 +233,8 @@ function absorption_(subject, a) {
     if (c.id === subject.id || (subject.portalAdId && c.portalAdId === subject.portalAdId)) return;
     if (!isNum_(c.adjustedUnitPrice) || !isNum_(c.daysOnMarket) || c.daysOnMarket <= 0) return;
     var dev = c.adjustedUnitPrice / ref - 1;
-    if (dev <= ENGINE_OWNER.IN_LINE) inLine.push(c); else if (dev > ENGINE_OWNER.ABOVE_MARKET) above.push(c);
+    // "Priced in line" is within ±5 % of the market price: homes well below it sell faster for another reason and are left out
+    if (Math.abs(dev) <= ENGINE_OWNER.IN_LINE) inLine.push(c); else if (dev > ENGINE_OWNER.ABOVE_MARKET) above.push(c);
   });
   function group(g) {
     var sold = g.filter(function (c) { return !c.active; });
@@ -251,7 +269,7 @@ function actionPlan_(m) {
   if (!Pr.published) out.push({ k: 'valuation', who: 'agency' });
   else if (Pr.tier >= 6) out.push({ k: silent ? 'priceAdjust' : Pr.tier >= 7 ? 'priceReview' : 'priceWatch', who: 'owner' });
   else if (Pr.tier === 5) out.push({ k: silent ? 'priceHoldSilent' : wideOfMargin_(m) ? 'priceHoldWide' : 'priceHold', who: 'owner' });
-  else if (Pr.tier <= 2) out.push({ k: 'priceConfirm', who: 'owner' });
+  else if (Pr.tier <= 2) out.push({ k: weakInterest_(m) ? 'priceConfirmQuiet' : 'priceConfirm', who: 'owner' });
   var behind = V.published && V.agencies > 1 && V.rank > 1;
   if (!V.published) out.push({ k: 'publish', who: 'agency' });
   else if (behind) out.push({ k: 'visibility', who: 'agency' });
@@ -268,6 +286,15 @@ function actionPlan_(m) {
 }
 
 function isSilent_(m) { return m.leads.daysSinceLast !== null && m.leads.daysSinceLast >= getConfig_().SWEEP_FIRST_DAY; }
+
+/** Little interest: no enquiry for SWEEP_FIRST_DAY days, or after two months on sale at most one enquiry a month. The page has the same rule. */
+function weakInterest_(m) {
+  var d = m.property.daysOnMarket;
+  return isSilent_(m) || (isNum_(d) && d >= 60 && m.leads.total * 30 / d <= 1);
+}
+
+/** Sole agency or first listing: the listing's visibility is not the problem. */
+function visibilityOk_(m) { var V = m.visibility; return !!(V.published && (V.agencies <= 1 || V.rank === 1)); }
 
 /** Slightly above the market, but by more than the usual closing discount of the district: "within the negotiation margin" would not be true. */
 function wideOfMargin_(m) {
@@ -292,28 +319,35 @@ function sectionTexts_(m, lang) {
   out.visibility = !V.published ? tr_(S.visibility.unpublished, lang)
     : fill_(tr_(V.agencies <= 1 ? S.visibility.exclusive : V.rank === 1 ? S.visibility.first : S.visibility.behind, lang),
             { agencies: V.agencies, rank: V.rank, package: pkg || tr_(PACKAGES.regular, lang) });
+  if (V.published && V.agencies > 1 && V.rank > 2) out.visibility = fill_(tr_(S.visibility.behindMany, lang), { agencies: V.agencies, rank: V.rank, ahead: V.rank - 1, package: pkg || tr_(PACKAGES.regular, lang) });
 
   var L = m.leads;
   out.leads = !L.total ? tr_(S.leads.none, lang)
     : fill_(tr_(S.leads.some, lang), { leads: leadsText_(L.total, lang), top: fmtShare_(L.bySource[0].pct, lang), source: sourceInText_(L.bySource[0].key, lang), ago: agoText_(L.daysSinceLast, lang) });
   // Silent listing: "review the price" only when the price is part of the problem (the summary and next steps say the same)
-  var priceOk = m.price.published && m.price.tier <= 5;
-  if (isSilent_(m)) out.leads += fill_(tr_(!m.price.published ? S.leads.silentNoPrice : priceOk ? S.leads.silentPriceOk : S.leads.silent, lang), { last: L.daysSinceLast });
+  // Visibility already at its best (sole agency or first listing): it is not offered as something to review
+  var priceOk = m.price.published && m.price.tier <= 5, priceLow = m.price.published && m.price.tier <= 2, visOk = visibilityOk_(m), SL = S.leads;
+  if (isSilent_(m)) out.leads += fill_(tr_(!m.price.published ? (visOk ? SL.silentNoPriceVisOk : SL.silentNoPrice) : priceLow ? SL.silentPriceLow
+    : priceOk ? (visOk ? SL.silentPriceOkVisOk : SL.silentPriceOk) : (visOk ? SL.silentVisOk : SL.silent), lang), { last: L.daysSinceLast });
 
   var Pr = m.price, where = Pr.published ? tr_(RECOMMENDATIONS.where[Pr.where], lang) : '';
   var margin = m.closings && m.closings.margin !== null ? fmtPct_(m.closings.margin, lang, 1) : '';
   if (Pr.published) {
     var t = PRICE_TIERS[Pr.tier - 1];
     out.priceLabel = tr_(t.label, lang);
-    out.price = fill_(tr_(wideOfMargin_(m) ? S.priceSlightlyWide : t.advice, lang), { pct: fmtPct_(100 * Pr.deviation, lang, 1), target: targetText_(Pr, lang), where: where, margin: margin });
+    var quietBelow = Pr.tier <= 2 && weakInterest_(m);
+    out.price = fill_(tr_(wideOfMargin_(m) ? S.priceSlightlyWide : quietBelow ? S.priceBelowQuiet : t.advice, lang), { pct: fmtPct_(100 * Pr.deviation, lang, 1), target: targetText_(Pr, lang), where: where, margin: margin });
+    if (Pr.insideRange) out.price += fill_(tr_(S.insideRange, lang), { unit: n(P.unit), lo: n(Pr.p25), hi: n(Pr.p75), pct: fmtPct_(100 * Pr.deviation, lang, 1) });
     // Rounded to 0.0 %: "matches" says it better than "0.0 % below"
     if (!signOf_(Pr.deviation)) out.price = tr_(PRICE_TIERS[3].advice, lang);
   } else out.price = fill_(tr_(REPORT_UI[lang].notPublished, lang), { reason: tr_(Pr.reason, lang) });
 
   if (m.comparables) {
     var st = m.comparables.stats, r = m.comparables.radiusM;
-    out.comparables = fill_(tr_(Pr.published ? S.comparables : S.comparablesWithheld, lang), { n: st.n, active: st.active, withdrawn: st.withdrawn, dup: st.duplicates,
+    out.comparables = fill_(tr_(Pr.published ? S.comparables : Pr.reasonKey === 'large' ? S.comparablesWithheldLarge : S.comparablesWithheld, lang), { n: st.n, active: st.active, withdrawn: st.withdrawn, dup: st.duplicates,
       radius: r >= 1000 ? fmtPct_(r / 1000, lang, 1) + ' km' : n(r) + ' m' });
+    // No duplicate found: no "(0 duplicate listings removed)"
+    if (!st.duplicates) out.comparables = out.comparables.replace(/ When the same home[^.]*\.| Cuando una misma vivienda[^.]*\./, '').replace(/ \(0 [^)]*\)/, '');
   }
   var hasDays = !!(m.comparables && m.comparables.stats.medianDays !== null), hasMargin = m.closings.margin !== null;
   out.withdrawn = fill_(tr_(hasDays ? (hasMargin ? S.withdrawn : S.withdrawn.noClosings) : (hasMargin ? S.withdrawn.noDays : S.withdrawn.nothing), lang),
@@ -361,16 +395,23 @@ function longDate_(iso, lang) {
 /** Criteria of the summary's recommendation, in order (the page mirrors them in recommendation()). */
 function recommendation_(m, lang) {
   var R = RECOMMENDATIONS, Pr = m.price, V = m.visibility, silent = isSilent_(m);
-  if (!Pr.published) return fill_(tr_(V.published ? R.noPrice : R.noPriceUnpublished, lang), { reason: tr_(Pr.reason, lang) });
+  // A size reason never changes from one month to the next: no "this time" for it
+  var large = Pr.reasonKey === 'large';
+  if (!Pr.published) return fill_(tr_(V.published ? (large ? R.noPriceLarge : R.noPrice) : (large ? R.noPriceUnpublishedLarge : R.noPriceUnpublished), lang), { reason: tr_(Pr.reason, lang) });
+  // The proposal says how big the step is: "330.000 € (45.000 € menos, −12,0 %)"
+  var cut = Pr.target ? 1 - Pr.target / m.property.price : 0;
+  var targetCut = targetText_(Pr, lang) + (Pr.target ? ' (' + fill_(tr_(R.cut, lang), { diff: fmtInt_(m.property.price - Pr.target, lang), pct: fmtPct_(100 * cut, lang, 1) }) + ')' : '');
+  var staged = Pr.target && cut >= 0.15 ? tr_(R.staged, lang) : '';
   var v = { sign: signOf_(Pr.deviation), pct: fmtPct_(100 * Pr.deviation, lang, 1), target: targetText_(Pr, lang), days: m.leads.daysSinceLast,
-            market: fmtInt_(Math.round(Pr.referenceExact * m.property.area / 5000) * 5000, lang) + ' €',
+            market: fmtInt_(Math.floor(Pr.referenceExact * m.property.area / 5000) * 5000, lang) + ' €',
             pos: tr_(Pr.tier <= 3 ? R.posBelow : Pr.tier === 4 ? R.posInLine : R.posAbove, lang),
             near: (R.near[lang] || R.near.en)[Math.min(Pr.tier, 5) - 1], where: tr_(R.where[Pr.where], lang),
             date: longDate_(m.nextReview, lang), margin: m.closings && m.closings.margin !== null ? fmtPct_(m.closings.margin, lang, 1) : '' };
-  if (!V.published) return fill_(tr_(R.publish, lang), v);
-  if (Pr.tier >= 7) return fill_(tr_(silent ? R.reviewSilent : R.reviewPrice, lang), v);
-  if (Pr.tier === 6) return fill_(tr_(silent ? R.reviewSilent : R.watchPrice, lang), v);
-  if (Pr.tier <= 2) return fill_(tr_(R.belowMarket, lang), v);
+  if (!V.published) return fill_(tr_(Pr.tier >= 6 && Pr.target ? R.publishReview : R.publish, lang), v);
+  var vc = copy_(v); vc.target = targetCut;
+  if (Pr.tier >= 7) return fill_(tr_(silent ? R.reviewSilent : R.reviewPrice, lang), vc) + staged;
+  if (Pr.tier === 6) return fill_(tr_(silent ? R.reviewSilent : R.watchPrice, lang), vc) + staged;
+  if (Pr.tier <= 2) return fill_(tr_(weakInterest_(m) ? R.belowMarketQuiet : R.belowMarket, lang), v);
   if (V.agencies > 1 && V.rank > 1) return fill_(tr_(R.visibility, lang), v);
   if (silent) return fill_(tr_(R.presentation, lang), v);
   if (Pr.tier === 5) return fill_(tr_(wideOfMargin_(m) ? R.slightlyAboveWide : R.slightlyAbove, lang), v);

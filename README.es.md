@@ -60,7 +60,7 @@ antes de que el anuncio se queme, en lugar de enterarse en la revisión mensual.
 1. **Qué informar.** Peticiones del formulario en *Pending* (pasan a *In queue*) y un **barrido proactivo**: anuncios publicados que llegan
    al **día 20, 31, 61, 91…** sin un contacto nuevo.
 2. **Datos, una vez al día.** Una carga del almacén (seis consultas: cartera, contactos, posicionamiento en portal, estadísticas semanales, feed de mercado, cierres) se ejecuta una vez,
-   limitada por consulta (`BQ_MAX_BYTES_BILLED`) y por ejecución (`BQ_MAX_BYTES_PER_RUN`), se guarda como JSON en la carpeta del día y las reutilizan todos los lotes. El registro anota los bytes procesados y el coste.
+   limitada por consulta (`BQ_MAX_BYTES_BILLED`) y por ejecución (`BQ_MAX_BYTES_PER_RUN`), se guarda como JSON en la carpeta del día y la reutilizan todos los lotes. El registro anota los bytes procesados y el coste.
 3. **Estudio.** El [motor de comparables](#el-motor-de-comparables) estima el precio de mercado por m² y cuánto fiarse de él.
 4. **Informe.** Un HTML autocontenido por inmueble (sin CDN, funciona sin conexión como adjunto) con diez secciones, resumen, preguntas frecuentes y glosario.
 5. **Correo.** Apps Script nunca envía correos: escribe el correo (destinatarios, asunto, cuerpo, archivo de Drive) en una hoja de **salida** y llama
@@ -86,8 +86,8 @@ sea una decisión que entiende y no una petición que rechaza.
 | 2 | ¿Qué visibilidad tiene el anuncio? | Cuántas agencias anuncian la misma vivienda en el portal principal y nuestra posición | Exclusiva / primera / detrás de otra agencia |
 | 3 | ¿Quién está interesado? | Contactos por origen, días desde el último | Aviso desde el día 20 |
 | 4 | ¿Cómo está el precio frente al mercado? | Precio de mercado, rango P25–P75, fiabilidad, escala de 9 tramos, **gráfico de la vivienda entre todas las similares**, “pide más que N de cada 10”, **simulador de precio** (tramo, tiempo de venta, búsquedas de compradores alcanzadas) | No se publica si la fiabilidad es baja |
-| 5 | ¿Qué pasaría con otros precios? | **Escenarios**: precio actual, parte alta del mercado, precio de mercado, un precio competitivo y la simulación del propietario, cada uno con su posición, tiempo típico de venta y las búsquedas de compradores en que aparece | La parte alta solo cuando supera el precio de mercado y nunca en más de un 6,5 %; el precio competitivo, entre un 2 y un 7 % por debajo del de mercado y por debajo del precio pedido |
-| 6 | ¿Con qué viviendas se ha comparado? | **Mapa** de las comparables alrededor de la vivienda y la tabla (ordenable, filtrable); **pulsa una vivienda en el mapa o desmárcala y todas las cifras se recalculan** | Duplicados entre portales fusionados |
+| 5 | ¿Qué pasaría con otros precios? | **Escenarios**: precio actual, parte alta del mercado, precio de mercado, un precio competitivo y la simulación del propietario, cada uno con su posición, tiempo típico de venta y las búsquedas de compradores en que aparece | El precio alto de mercado solo cuando supera el de mercado en al menos un 2 % y queda por debajo del precio pedido, nunca más de un 6,5 % por encima del de mercado; el precio competitivo, entre un 2 y un 7 % por debajo del de mercado y por debajo del precio pedido; un precio propuesto siempre queda al menos un 3 % por debajo del precio pedido |
+| 6 | ¿Con qué viviendas se ha comparado? | **Mapa** de las comparables alrededor de la vivienda y la tabla (ordenable, filtrable); **pulsa una vivienda en el mapa (en pantalla táctil: un toque para verla y otro para quitarla) o desmárcala y todas las cifras se recalculan**, recomendación y próximos pasos incluidos | Duplicados entre portales fusionados |
 | 7 | ¿Cuánto tardan en venderse las viviendas? | Cuánto estuvieron publicadas las viviendas similares ya retiradas, margen de negociación de las ventas recientes y **cuánto tardaron en retirarse las viviendas a precio de mercado frente a las de más de un 10 % por encima** en la zona | Evidencia solo con 8 o más retiradas por grupo y una diferencia clara |
 | 8 | ¿Cómo funciona el anuncio en internet? | Visitas semanales y contactos por e-mail (hasta 26 semanas), últimas 4 semanas frente a las 4 anteriores | |
 | 9 | ¿Qué ha hecho su agente? | Visitas presenciales, dosieres, contactos atendidos | Valores a cero ocultos |
@@ -108,8 +108,9 @@ El correo al agente es un **briefing** de una pantalla: cifras clave, diagnósti
    La cola larga y la propia vivienda pesan cero. Si hay pocas viviendas suficientemente parecidas, el umbral de similitud se relaja paso a paso
    y la confianza baja. Ninguna vivienda pesa más del 15 % del total, así que dejar fuera una sola nunca dispara el resultado.
 3. **Atípicos.** Puntuación z robusta (MAD) del logaritmo del precio por m² dentro del vecindario ponderado, más una banda fija alrededor del precio de mercado, revisada hasta que se estabiliza.
-4. **Superficie y estado.** Las viviendas grandes cuestan menos por m². Una regresión ponderada de log(€/m²) sobre log(superficie) ajusta cada comparable
-   a la superficie del inmueble, amortiguada cuando este queda muy fuera de las superficies de la muestra; una tabla de estado (a reformar −15 %, nueva +10 %) lleva cada una al estado del inmueble.
+4. **Superficie y estado.** Las viviendas grandes cuestan menos por m². Cada comparable se ajusta a la superficie del inmueble con una elasticidad de −0,18 por defecto
+   (una vivienda el doble de grande pide alrededor de un 12 % menos por m²); con 25 o más comparables ponderadas se estima con ellas (una regresión ponderada de log(€/m²)
+   sobre log(superficie), acotada entre −0,35 y +0,05), y se amortigua cuando el inmueble queda muy fuera de las superficies de la muestra; una tabla de estado (a reformar −15 %, nueva +10 %) lleva cada una al estado del inmueble.
 5. **Referencia.** Mediana ponderada de los precios ajustados, con el P25–P75 ponderado (la mitad central de las viviendas similares) como rango de mercado.
 6. **Confianza.** Tamaño efectivo de la muestra, dispersión y distancia → alta / media / baja. Baja significa que las secciones de precio **no se publican**
    y el correo explica por qué: un número equivocado delante de un propietario cuesta más que ningún número.
@@ -125,7 +126,7 @@ El correo al agente es un **briefing** de una pantalla: cifras clave, diagnósti
 | ![Próximos pasos](assets/screenshots/15-next-steps.png) **Próximos pasos** y preguntas frecuentes | ![Mapa y tabla de comparables](assets/screenshots/04-comparables.png) **Comparables**: pulsa una vivienda en el mapa y todo se recalcula |
 | ![Galería de informes](assets/screenshots/11-demo-reports.png) **Todos los informes** de la ejecución, cada uno en una situación distinta | ![Ejecución diaria](assets/screenshots/12-demo-daily-run.png) **Ejecución diaria**: formulario, salida, registro |
 | ![Contactos por origen](assets/screenshots/05-enquiries-and-activity.png) **Contactos** por origen | ![Informe en español](assets/screenshots/07-spanish.png) Versión en **español** |
-| ![Actividad semanal en portal](assets/screenshots/06-portal-activity.png) **Actividad en portal** | ![Precio no publicado](assets/screenshots/08-price-not-published.png) **Fiabilidad baja**: precio retenido, con el motivo |
+| ![Actividad semanal en portal](assets/screenshots/06-portal-activity.png) **Actividad en portal** | ![Precio no publicado](assets/screenshots/08-price-not-published.png) **Sin precio automático**: una vivienda demasiado grande para un precio por m², con el motivo |
 | ![Correo al agente](assets/screenshots/10-email-sweep.png) **Correo** al agente, con argumentos para la reunión | |
 
 <img src="assets/screenshots/09-mobile.png" alt="Informe en el móvil" width="260">
@@ -137,8 +138,8 @@ El correo al agente es un **briefing** de una pantalla: cifras clave, diagnósti
 - **Informes:** una Content-Security-Policy solo deja ejecutar el script propio del informe (fijado por su hash SHA-256): ningún recurso externo, ningún script inyectado, ningún formulario, ningún `<base>`. Los datos van incrustados como JSON con `<` escapado, cada valor se escapa al mostrarse y solo se conservan enlaces `http(s)` a los anuncios. La página lleva solo lo que necesita el propietario: sin datos internos del equipo, sin diagnósticos del motor, las viviendas retiradas situadas a los 100 m más cercanos y, cuando el precio se retiene, ni precio de mercado, ni rango, desviación, tramo, precio propuesto o pesos de las comparables (las viviendas similares siguen listadas, con su propio precio pedido). Las ediciones se guardan como texto plano, por informe. El archivo también se lee sin JavaScript (las vistas previas de correo y Drive muestran las cifras clave).
 - **Quién recibe qué:** las peticiones del formulario desde direcciones fuera de `ALLOWED_REQUESTER_DOMAINS` nunca reciben un informe (va al agente del inmueble); antes de Gmail, n8n vuelve a comprobar que cada destinatario es de un dominio permitido; el solicitante se toma de la dirección que verifica Google Forms («Dirección de correo electrónico»), no de un campo escrito a mano; el webhook debe ser `https` y exige un token (sin él, Apps Script no lo llama), que puede guardarse en las Propiedades del script en lugar de en un archivo; el formulario de subida de posicionamiento exige autenticación básica.
 - **Envío:** antes de Gmail, n8n comprueba el archivo del informe en Drive (existe, no está en la papelera y está en una carpeta de día de la carpeta de informes). Después vuelve a leer la fila y solo la reserva si nadie la ha cambiado (*SENDING*, con su id de ejecución, hora e intento), espera unos segundos, la lee otra vez y solo la envía si la reserva sigue siendo suya, así que la ejecución por webhook y la red de seguridad horaria no envían el mismo correo dos veces. Sheets no tiene transacciones: dos reservas tendrían que llegar con más de esos segundos de diferencia tras leer la misma fila, algo que no ocurre cuando leer y reservar tarda menos de un segundo; para tener la certeza completa, configura n8n con una sola ejecución de producción a la vez. Una fila que se queda 30 minutos en *SENDING* se reintenta una vez y después se marca *ERROR* para que la revise una persona; una comprobación, descarga o envío fallido marca la fila como *ERROR* y el bucle continúa; un flujo de errores avisa por correo al equipo de datos cuando una ejecución falla.
-- **Cifras honestas:** sin precio publicado no hay veredicto; el precio propuesto siempre es inferior al actual; la evidencia solo se muestra cuando la muestra la respalda; informe, simulador y correo usan las mismas cifras sin redondear. Las comparables que piden más de un 35 % por encima o un 26 % por debajo del precio de mercado por m² se apartan, como haría un tasador; los datos de ejemplo están calibrados sobre un mercado costero real (la mayoría de propietarios por encima del mercado, márgenes de negociación del 3–8 %, 1.600–5.000 €/m²) y las pruebas lo comprueban.
-- **Comprobado automáticamente:** en cada push y pull request, GitHub Actions ejecuta `npm test` (114 pruebas, solo Node), regenera los datos de ejemplo y la demo y comprueba que coinciden con la copia del repositorio, y lanza `npm run check`, que abre cada página de la demo en Chrome sin interfaz, en escritorio y en un móvil de 390 px, prueba las interacciones principales (mapa con ratón y táctil, casillas, ordenación, filtros, simulador, quitar y marcar todas, idioma, modo edición) y falla ante cualquier error, violación de CSP, marcador sin sustituir, desbordamiento o texto demasiado pequeño para leerse.
+- **Cifras honestas:** sin precio pedido no hay veredicto; el precio propuesto siempre es inferior al actual; la evidencia solo se muestra cuando la muestra la respalda; informe, simulador y correo usan las mismas cifras sin redondear. Las comparables que piden más de un 35 % por encima o un 26 % por debajo del precio de mercado por m² se apartan, como haría un tasador; los datos de ejemplo están calibrados sobre un mercado costero real (la mayoría de propietarios por encima del mercado, márgenes de negociación del 3–8 %, 1.600–5.000 €/m²) y las pruebas lo comprueban.
+- **Comprobado automáticamente:** en cada push y pull request, GitHub Actions ejecuta `npm test` (144 pruebas, solo Node), regenera los datos de ejemplo y la demo y comprueba que coinciden con la copia del repositorio, y lanza `npm run check`, que abre cada página de la demo en Chrome sin interfaz en escritorio, y cada informe también en un móvil de 390 px, prueba las interacciones principales (mapa con ratón y táctil, casillas, ordenación, filtros, simulador, quitar y marcar todas, idioma, modo edición) y falla ante cualquier error, violación de CSP, marcador sin sustituir, desbordamiento o texto demasiado pequeño para leerse.
 
 ---
 
@@ -171,16 +172,20 @@ src/                 Proyecto de Apps Script (lo que se despliega)
   SampleData.gs      datos ficticios generados: 120 inmuebles, más de 1.900 anuncios de mercado, 5 municipios
   appsscript.json    manifiesto de Apps Script: zona horaria, servicios avanzados de BigQuery y Drive, permisos OAuth
 n8n/                 plantillas de flujos: envío de informes, avisos de errores del envío, importación semanal del posicionamiento
+demo/                la demo generada con los datos de ejemplo: index.html y reports/ (publicada en GitHub Pages)
+assets/              capturas, imagen de vista previa de enlaces, gráfico de impacto
 .github/workflows/   CI: pruebas, demo reproducible, comprobación en navegador
 tools/               generador de datos, simulador de Apps Script para Node, demo, comprobación en navegador, capturas, gráfico de impacto
-tests/run.mjs        114 pruebas: motor, criterios, evidencia para el propietario, correos, ejecución completa y recuperación, seguridad del informe, arreglos de la beta
+tests/run.mjs        144 pruebas: motor, criterios, evidencia para el propietario, correos, ejecución completa y recuperación, seguridad del informe, arreglos de la beta
 docs/                arquitectura (inglés y español), CHANGELOG.md (registro de cambios)
 config.example.js    plantilla de src/config.js
 llms.txt             mapa en texto plano del repositorio para asistentes de IA
+package.json         scripts de npm (sin dependencias)
+LICENSE              licencia de código visible: solo evaluación
 ```
 
 ```bash
-npm test             # 114 pruebas, sin dependencias (Node 22 o posterior)
+npm test             # 144 pruebas, sin dependencias (Node 22 o posterior)
 npm run data         # regenera los datos ficticios
 npm run demo         # genera la demo en demo/
 npm run build        # regenera datos + demo + pruebas

@@ -53,7 +53,7 @@ for(const f of files){ events=[]; await send('Emulation.setDeviceMetricsOverride
         for(const t of svg.querySelectorAll('text')){ const px=parseFloat(getComputedStyle(t).fontSize)*k; if(px<10.5){ out.push('chart text '+px.toFixed(1)+' px: '+t.textContent.slice(0,30)); break; } } }
       const e=[...document.querySelectorAll('.scale .ends > span')].map(x=>x.getBoundingClientRect()).filter(r=>r.width); for(let i=1;i<e.length;i++) if(e[i].left<e[i-1].right-1) out.push('scale labels overlap');
       const sc=document.querySelector('.tbl-wrap.scen'); if(sc&&sc.scrollHeight>sc.clientHeight+1) out.push('scenarios table cut off');
-      for(const d of document.querySelectorAll('svg.map circle.dot')){ const r=d.getBoundingClientRect(); if(r.width<23.5){ out.push('map tap target '+r.width.toFixed(1)+' px'); break; } }
+      for(const d of document.querySelectorAll('svg.map circle.dot')){ const r=d.getBoundingClientRect(); if(r.width<31.5){ out.push('map tap target '+r.width.toFixed(1)+' px'); break; } }
       return out;})()`); log.push(...m);
     await send('Emulation.setTouchEmulationEnabled',{enabled:false}); }
   const all=[...errs,...log]; if(all.length) problems.push([f.split(/[\\/]/).pop(),all]);
