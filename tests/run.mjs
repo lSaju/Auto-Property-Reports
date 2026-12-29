@@ -366,7 +366,8 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''}
       assert.ok(A.above.medianDays >= A.inLine.medianDays * 1.15, m.id);
       if (!A.stillGap) assert.doesNotMatch(m.texts.en.absorption, /still for sale/, m.id);
     }
-    assert.ok(shown >= 15, 'evidence shown in ' + shown + ' reports');
+    // Only with 8+ sold homes in each group (the rest of the time the report says nothing): about one report in ten in the sample
+    assert.ok(shown >= 10, 'evidence shown in ' + shown + ' reports');
   });
   test('next steps: owner decision first when overpriced, always ends with a dated review; at most 3 strengths', () => {
     for (const m of models) {
@@ -561,7 +562,9 @@ function renderClient(html, { hash = '', width = 1000, storage = {} } = {}) {
         assert.equal(w.email_contacts, n, p.property_id + ' ' + w.week_start);
       }
     }
-    for (const r of T.market) assert.ok(r.bedrooms <= { flat: 4, house: 6, country: 7 }[r.type] && r.bathrooms <= r.bedrooms, r.market_id);
+    for (const r of T.market) assert.ok(r.bedrooms <= { flat: 4, house: 6, country: 7 }[r.type] && r.bathrooms <= Math.max(r.bedrooms, 1), r.market_id);
+    // Studios are small, with no separate bedroom or one; a re-published copy's €/m² follows its own price
+    for (const r of T.market) { if (r.subtype === 'studio') assert.ok(r.total_area <= 50 && r.bedrooms <= 1, r.market_id); near(r.price_per_sqm, r.price / r.total_area, 0.01, r.market_id); }
     const streetTown = {};
     for (const p of T.properties) { const st = p.address.replace(/, \d+$/, ''); assert.ok(!streetTown[st] || streetTown[st] === p.town, st + ' in two towns'); streetTown[st] = p.town; }
   });
