@@ -27,7 +27,8 @@ export function loadGas({ config = {}, requests } = {}) {
   const root = S.newRootFolder('Property reports');
   vm.runInContext(`setConfig_(${JSON.stringify({
     REQUESTS_SHEET_ID: 'sheet-requests', QUEUE_SHEET_ID: 'sheet-outbox', REPORTS_FOLDER_ID: root,
-    FIXED_NOW: '2026-12-07', ...config,
+    // The demo's edit key is public on purpose (the demo page tells it); a real deployment has none until EDIT_KEY is set
+    FIXED_NOW: '2026-12-07', EDIT_KEY: 'change-me', ...config,
   })})`, ctx);
   const req = ctx.SpreadsheetApp.openById('sheet-requests').insertSheet('Requests');
   req.appendRow(['Timestamp', 'Status', 'Agent email', 'Office', 'Team', 'Property ID', 'Language', 'Reason']);

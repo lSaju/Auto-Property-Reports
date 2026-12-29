@@ -62,6 +62,7 @@ function staticSummary_(m) {
   return L === 'en' ? enTypo_(html) : html;
 }
 
+/** BH-1043_2026-12-07_es.html. Anything but letters, digits and "-" in the id becomes "-": the n8n mailer only sends files named like this. */
 function reportFileName_(model) {
-  return model.id + '_' + model.generatedOn + '_' + model.lang + '.html';
+  return String(model.id).replace(/[^A-Za-z0-9-]/g, '-') + '_' + model.generatedOn + '_' + model.lang + '.html';
 }

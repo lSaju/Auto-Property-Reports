@@ -1020,6 +1020,72 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
   });
 }
 
+/* ====================================================================== 12. BETA ROUND 3: PIPELINE, n8n, CI */
+{
+  test('form: a new Google Forms response (empty Status) is a new request; an empty line is skipped', () => {
+    const reqs = [{ timestamp: '2026-12-06 09:10', status: '', agent_email: 'lucia.navarro@brisahomes.example', property_id: 'BH-1043', language: 'English' },
+      { timestamp: '', status: '', agent_email: '', property_id: '', language: '' }];
+    const S = fresh({ requests: reqs }); S.LOG_LINES_.length = 0; runDaily(S);
+    const form = tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form');
+    assert.equal(form.length, 1); assert.equal(form[0].property_id, 'BH-1043');
+    assert.equal(tabObjects(S, 'sheet-requests', 'Requests')[0].Status, 'In queue');
+    assert.ok(!S.LOG_LINES_.some(l => /not in the portfolio/.test(l)), 'the empty line is not a "Not found"');
+  });
+  test('Sheets turns date-looking text into dates: the outbox keeps those columns as text, and old date cells still match', () => {
+    const S = fresh(); runDaily(S);
+    const sh = S.SpreadsheetApp.openById('sheet-outbox').getSheetByName('Outbox'), h = sh._rows[0];
+    assert.equal(typeof sh._rows[1][h.indexOf('created_at')], 'string', 'created_at stays text');
+    assert.equal(typeof sh._rows[1][h.indexOf('request_ts')], 'string', 'request_ts stays text');
+    // An outbox written before the fix: its cells are real dates
+    sh._rows.slice(1).forEach(r => { r[h.indexOf('created_at')] = new Date('2026-12-07T00:00:00+01:00'); if (r[h.indexOf('request_ts')]) r[h.indexOf('request_ts')] = new Date(String(r[h.indexOf('request_ts')]).replace(' ', 'T') + '+01:00'); });
+    const before = sh._rows.length; S.LOG_LINES_.length = 0; runDaily(S);
+    assert.equal(sh._rows.length, before, 'second run the same day: nothing queued again');
+    assert.ok(!S.LOG_LINES_.some(l => /left "In queue"/.test(l)), S.LOG_LINES_.join('\n'));
+  });
+  test('continueRun: a continuation that cannot take the lock leaves the running execution\'s watchdog alone', () => {
+    const S = fresh();
+    S.ScriptApp.newTrigger('continueRun').timeBased().after(480000).create();
+    S.LockService.getScriptLock = () => ({ tryLock: () => false, releaseLock: () => {} });
+    S.continueRun();
+    assert.equal(S.__SHIM.triggers.filter(t => t.getHandlerFunction() === 'continueRun').length, 1);
+  });
+  test('daily form limits count the whole day: a second run by hand gets no fresh allowance', () => {
+    const S = fresh({ config: { MAX_FORM_REPORTS_PER_DAY: 3, RUN_SWEEP: false } }); runDaily(S);
+    assert.equal(tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form').length, 3);
+    runDaily(S);
+    assert.equal(tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form').length, 3, 'still 3 today');
+    S.setConfig_({ MAX_FORM_REPORTS_PER_DAY: 5 }); runDaily(S);
+    assert.equal(tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form').length, 5);
+  });
+  test('file names: an id with other characters still gives a name the n8n mailer accepts', () => {
+    const G = fresh();
+    assert.equal(G.reportFileName_({ id: 'BH_10.43', generatedOn: '2026-12-07', lang: 'es' }), 'BH-10-43_2026-12-07_es.html');
+  });
+  test('outbox clean-up: addresses written into the error column are masked, the error itself stays', () => {
+    const O = fresh(); runDaily(O);
+    const sh = O.SpreadsheetApp.openById('sheet-outbox').getSheetByName('Outbox'), h = sh._rows[0];
+    sh._rows[1][h.indexOf('status')] = 'ERROR'; sh._rows[1][h.indexOf('created_at')] = '2026-10-01'; sh._rows[1][h.indexOf('error')] = 'Blocked by the mailer check: recipient ana.lopez@gmail.com';
+    O.purgeOutbox_();
+    assert.equal(tabObjects(O, 'sheet-outbox', 'Outbox')[0].error, 'Blocked by the mailer check: recipient …@gmail.com');
+  });
+  test('edit mode is off unless EDIT_KEY is set (the demo sets its public key itself)', () => {
+    const src = readFileSync(new URL('../src/Config.gs', import.meta.url), 'utf8');
+    assert.match(src, /EDIT_KEY: '',/);
+    assert.doesNotMatch(src, /REQUEST_FORM_URL/);
+  });
+  test('n8n mailer: both re-reads always output an item, so a deleted row is skipped and the loop goes on; one execution at a time', () => {
+    const wf = JSON.parse(readFileSync(new URL('../n8n/report-mailer.workflow.json', import.meta.url), 'utf8'));
+    for (const n of ['Read before claim', 'Read the row again']) assert.equal(wf.nodes.find(x => x.name === n).alwaysOutputData, true, n);
+    assert.deepEqual(wf.connections['Still ours?'].main[1].map(x => x.node), ['One at a time']);
+    const note = wf.nodes.find(x => x.name === 'Note 1').parameters.content;
+    assert.match(note, /N8N_CONCURRENCY_PRODUCTION_LIMIT=1/); assert.match(note, /Marca temporal/);
+  });
+  test('CI: actions pinned to a commit, current Node', () => {
+    const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    assert.match(ci, /actions\/checkout@[0-9a-f]{40}/); assert.match(ci, /actions\/setup-node@[0-9a-f]{40}/); assert.doesNotMatch(ci, /@v4\b/);
+  });
+}
+
 
 console.log(`\n${ok} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

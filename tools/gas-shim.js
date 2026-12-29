@@ -9,22 +9,39 @@
   const id = p => p + '_' + (++S.seq);
 
   // ---------- Sheets ----------
+  // Like Google Sheets, a date-looking string written to a cell becomes a real date (getValues then returns a Date),
+  // unless the column is formatted as plain text ('@'). The tests see the same coercion the real sheet applies.
+  const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/;
+  // The spreadsheet's time zone is the office's (Europe/Madrid), as in the real deployment
+  const TZ = 'Europe/Madrid';
+  const wall = ms => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+    return { s: p.year + '-' + p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute + ':' + p.second, ms: Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) }; };
+  const coerce = (x, text) => {
+    if (text || typeof x !== 'string') return x;
+    const m = DATE_RE.exec(x.trim()); if (!m) return x;
+    const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+    return new Date(guess - (wall(guess).ms - guess));   // that wall-clock time in the sheet's zone
+  };
+  S.displayDate = d => wall(d.getTime()).s;
   function makeSheet(name, ss) {
-    const sh = { name, rows: [], frozen: 0 };
+    const sh = { name, rows: [], frozen: 0, textCols: new Set() };
+    const put = (r, c, x) => { sh.rows[r - 1][c - 1] = coerce(x, sh.textCols.has(c)); };
     const fit = (r, c) => { while (sh.rows.length < r) sh.rows.push([]); sh.rows.forEach(row => { while (row.length < c) row.push(''); }); };
     const width = () => Math.max(0, ...sh.rows.map(r => r.length));
     const range = (r, c, nr = 1, nc = 1) => ({
       getValues: () => { fit(r + nr - 1, c + nc - 1); return sh.rows.slice(r - 1, r - 1 + nr).map(x => x.slice(c - 1, c - 1 + nc)); },
-      setValues: v => { fit(r + v.length - 1, c + v[0].length - 1); v.forEach((row, i) => row.forEach((x, j) => { sh.rows[r - 1 + i][c - 1 + j] = x; })); return api; },
+      setValues: v => { fit(r + v.length - 1, c + v[0].length - 1); v.forEach((row, i) => row.forEach((x, j) => put(r + i, c + j, x))); return api; },
+      setNumberFormat: f => { for (let k = c; k < c + nc; k++) { if (f === '@') sh.textCols.add(k); else sh.textCols.delete(k); } return api; },
       // As the sheet shows them (strings), like n8n reads them
-      getDisplayValues: () => range(r, c, nr, nc).getValues().map(row => row.map(x => (x instanceof Date ? x.toISOString().slice(0, 19).replace('T', ' ') : String(x)))),
+      getDisplayValues: () => range(r, c, nr, nc).getValues().map(row => row.map(x => (x instanceof Date ? S.displayDate(x) : String(x)))),
       getValue: () => { fit(r, c); return sh.rows[r - 1][c - 1]; },
-      setValue: x => { fit(r, c); sh.rows[r - 1][c - 1] = x; return api; },
+      setValue: x => { fit(r, c); put(r, c, x); return api; },
     });
     const api = {
       getName: () => name, getLastRow: () => sh.rows.length, getLastColumn: () => width(),
       getDataRange: () => range(1, 1, Math.max(sh.rows.length, 1), Math.max(width(), 1)),
-      getRange: range, appendRow: r => { sh.rows.push(r.slice()); return api; }, setFrozenRows: n => { sh.frozen = n; },
+      getRange: range, getMaxRows: () => Math.max(sh.rows.length, 1000),
+      appendRow: r => { sh.rows.push(r.map((x, i) => coerce(x, sh.textCols.has(i + 1)))); return api; }, setFrozenRows: n => { sh.frozen = n; },
       _rows: sh.rows,
     };
     return api;
