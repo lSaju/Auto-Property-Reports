@@ -851,6 +851,8 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     assert.equal(H.agent_email, 1); assert.equal(H.timestamp, 0);
     const H2 = G.headerIndex_(['Status', 'Agent email', 'Property ID', 'Language']);
     assert.equal(H2.agent_email, 1); assert.equal(H2.timestamp, -1, 'no timestamp column: optional');
+    const H3 = G.headerIndex_(['Marca temporal', 'Dirección de correo electrónico', 'Status', 'Agent email', 'Property ID', 'Language']);
+    assert.equal(H3.agent_email, 1, 'Spanish Google Forms header'); assert.equal(H3.timestamp, 0);
   });
   test('pipeline: a second run the same day does not queue the sweep again', () => {
     const S = fresh(); runDaily(S);

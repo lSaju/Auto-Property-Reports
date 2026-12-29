@@ -400,10 +400,11 @@ function sheet_(spreadsheetId, tab, headers) {
 
 /** Form header -> column index. Accepts the usual variants of each column name. */
 function headerIndex_(row) {
-  var norm = row.map(function (h) { return String(h).toLowerCase().replace(/[^a-z]/g, ''); }), H = {};
+  // Accents dropped first, so the Spanish headers of Google Forms ("Dirección de correo electrónico") match too
+  var norm = row.map(function (h) { return String(h).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, ''); }), H = {};
   var want = { status: ['status'], property_id: ['propertyid', 'property', 'reference'], language: ['language', 'reportlanguage'],
                // The address Google Forms verifies ("Email address", collected from the signed-in account) wins over one typed in a question
-               agent_email: ['emailaddress', 'agentemail', 'email'], timestamp: ['timestamp', 'marcatemporal'] };
+               agent_email: ['emailaddress', 'direcciondecorreoelectronico', 'agentemail', 'email', 'correoelectronico'], timestamp: ['timestamp', 'marcatemporal'] };
   var optional = { timestamp: true };
   Object.keys(want).forEach(function (k) {
     H[k] = -1;
