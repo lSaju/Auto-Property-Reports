@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit and integration tests
+        run: npm test
+      - name: Sample data and demo are what the code produces
+        run: |
+          npm run data
+          npm run demo
+          git diff --exit-code -- src/SampleData.gs demo
+      - name: Browser check of the demo (headless Chrome, desktop and 390 px phone)
+        run: node tools/check-demo.mjs

@@ -8,11 +8,11 @@
 import { mkdtempSync, existsSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path'; import { tmpdir } from 'node:os'; import { pathToFileURL, fileURLToPath } from 'node:url'; import { spawn } from 'node:child_process';
 const DEMO = process.argv[2] || join(dirname(fileURLToPath(import.meta.url)), '..', 'demo'), SHOTS = process.argv[3];
-const BROWSER = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/google-chrome','/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
+const BROWSER = [process.env.BROWSER_PATH, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/google-chrome','/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean).find(existsSync);
 if (!BROWSER) throw new Error('Edge or Chrome not found.');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const tmp = mkdtempSync(join(tmpdir(), 'qa-')); const PORT = 9600 + Math.floor(Math.random() * 300);
-const proc = spawn(BROWSER, ['--headless=new','--disable-gpu','--hide-scrollbars','--no-first-run','--allow-file-access-from-files','--remote-debugging-port='+PORT,'--user-data-dir='+join(tmp,'p'),'about:blank'], { stdio: 'ignore' });
+const proc = spawn(BROWSER, ['--headless=new','--disable-gpu','--hide-scrollbars','--no-first-run','--allow-file-access-from-files','--remote-debugging-port='+PORT,'--user-data-dir='+join(tmp,'p'), ...(process.env.CI ? ['--no-sandbox'] : []),'about:blank'], { stdio: 'ignore' });
 async function connect(){ for(let i=0;i<60;i++){ try{ const p=await (await fetch('http://127.0.0.1:'+PORT+'/json/list')).json(); const pg=p.find(x=>x.type==='page'); if(pg) return pg.webSocketDebuggerUrl; }catch(e){} await sleep(200);} throw new Error('no browser'); }
 let events=[]; const ws=new WebSocket(await connect()), wait=new Map(); let id=0;
 ws.onmessage=msg=>{const m=JSON.parse(msg.data); if(m.id&&wait.has(m.id)){const w=wait.get(m.id);wait.delete(m.id); m.error?w.no(new Error(m.error.message)):w.ok(m.result);} else if(m.method) events.push(m);};

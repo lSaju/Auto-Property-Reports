@@ -999,6 +999,24 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     assert.ok(up >= 0.3 * (up + down), 'not every listing is losing views: ' + up + ' of ' + (up + down) + ' hold or grow');
   });
 }
+{
+  const idxHtml = readFileSync(new URL('../demo/index.html', import.meta.url), 'utf8');
+  test('demo index: 1200×630 link preview with alt text, e-mail frame without scripts, labelled buttons, card headings', () => {
+    assert.match(idxHtml, /og:image" content="[^"]+\/assets\/og-image\.png"/);
+    assert.match(idxHtml, /og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="[^"]{20,}"/);
+    assert.match(idxHtml, /<iframe id="mail" title="E-mail preview" sandbox="allow-same-origin">/);
+    assert.doesNotMatch(idxHtml, /allow-scripts/);
+    assert.equal((idxHtml.match(/aria-label="Open report BH-\d+ \((EN|ES), opens in a new tab\)"/g) || []).length, 16);
+    assert.equal((idxHtml.match(/aria-label="See the e-mail for BH-\d+"/g) || []).length, 16);
+    assert.equal((idxHtml.match(/<h3 class="addr">/g) || []).length, 16);
+    assert.match(idxHtml, /about 1–2 cents/); assert.doesNotMatch(idxHtml, /well above the market/);
+  });
+  test('CI: tests, reproducible data and demo, and the browser check run on every push and pull request', () => {
+    const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    assert.match(ci, /pull_request/); assert.match(ci, /npm test/); assert.match(ci, /git diff --exit-code -- src\/SampleData\.gs demo/); assert.match(ci, /check-demo\.mjs/);
+    assert.match(ci, /permissions:\s*\n\s*contents: read/);
+  });
+}
 
 
 console.log(`\n${ok} passed, ${fail} failed`);
