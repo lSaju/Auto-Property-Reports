@@ -6,7 +6,7 @@
 
 | Component | Role | Files |
 |---|---|---|
-| Google Form + Sheet | Agents request a report (property, language, reason). Status column: *Pending → In queue → Done* (or *Not found*, *Duplicate*) | (yours) |
+| Google Form + Sheet | Agents request a report (property, language, reason). A new response has an empty *Status*, read as *Pending*; then *In queue → Done* (or *Not found*, *Duplicate*) | (yours) |
 | Apps Script | Daily run: selects the work, loads data, studies each property, renders the report, queues the e-mail | `src/*` |
 | BigQuery | Portfolio, enquiries, portal positioning and weekly stats, market feed, closings | `src/Queries.gs` |
 | Google Drive | One folder per day (`YYYY-MM-DD`) with the reports and the day's data cache; after 7 days it goes to the Drive bin (emptied by Drive after about 30 days) or, with `DELETE_PERMANENTLY`, is deleted for good | |
@@ -80,18 +80,22 @@ Paragraph criteria (all in `Analysis.gs` and `Texts.gs`):
 
 - **Visibility:** not published / only our agency / we are first / we are in position *n* of *m* agencies.
 - **Enquiries:** none / *n* enquiries, top source and share (plain rounding); from day 20 without enquiries, a call to action.
-- **Recommendation:** not published on the portal → publish; price withheld → valuation; from "clearly above" → review the price (adjust it, if silent);
-  "above" → watch it (adjust, if silent); below the market → confirm it is intentional; then visibility, presentation (when silent) and "keep".
+- **Recommendation:** not published on the portal → publish (and, from "above", the price review too); price withheld → valuation; from "clearly above" → review the price (adjust it, if silent),
+  with the size of the step in € and %, and two agreed stages suggested from a 15% cut; "above" → watch it (adjust, if silent); below the market → confirm it is intentional, or, with little
+  interest (silent, or after two months at most one enquiry a month), check presentation, visibility and the comparables first; then visibility, presentation (when silent) and "keep".
   The tier follows the deviation as shown (rounded to 0.1%).
 - **Price:** deviation of the asking €/m² from the reference → one of 9 tiers (from "well below market" to "out of market"),
   each with its advice; from "clearly above" the advice includes a proposed price: the lower of P75 and the market price + 6.5%, × area,
-  rounded down to 5,000 and always at least 5,000 below the current price (otherwise no proposed price is shown).
+  rounded down to 5,000. It must be at least 3% (and 5,000 €) below the current price: if it is not, the smallest 3% cut is proposed as long as it stays at or above
+  the market price, otherwise the market price, otherwise no proposed price. A proposal just above a usual search filter (405,000 € with buyers filtering by
+  "up to 400,000 €") moves down to the filter when that is at most 2% lower and still within 2% of the market price. Above the market price but still inside the
+  P25–P75 range, the texts say both.
 - **No asking price, or price withheld:** no verdict, no position chart, and no market price, range, deviation, tier or proposed price in the page data.
 - **Scenarios:** current price, market price, upper market price (only when at least 2% above the market price and below the asking price), a competitive price
   (about 3% under the market price, never above P25 + 3%, kept 2–7% below the market price on the 5,000 € grid, and only below the asking price)
   and the owner's simulation, marked on the row it matches when it matches one.
 - **Time to sell:** how long the withdrawn similar homes were listed (median, from 3 homes); and the median days on market of homes no longer advertised (usually sold)
-  priced in line (≤ 5% above) vs more than 10% above the market, in the same search, shown only with 8+ such homes in each group and when the overpriced group took at least 15% longer.
+  priced in line (within ±5% of the market price) vs more than 10% above it, in the same search, shown only with 8+ such homes in each group and when the overpriced group took at least 15% longer.
 - **Strengths:** up to three things working well (exclusive listing, first position, enquiries, views trend, viewings…).
 - **Next steps:** price review / adjust / watch / hold / confirm / valuation, publish or visibility, presentation (only for published listings that are silent or losing views), follow-up and the next review date (`NEXT_REVIEW_DAYS`), each with who takes care of it.
 - **Buyer searches:** with `SEARCH_PRICE_STEPS` the report shows the portal search band the price falls in and the threshold just below it.
@@ -149,15 +153,33 @@ access to the reports folder only (for example, a dedicated account the folder i
 
 Deploying the system requires the author's written permission ([LICENSE](../LICENSE), section 2c). These are the steps of a licensed deployment.
 
-1. Create a Google Sheet for the form responses (tab `Requests`, columns `Timestamp, Status, Agent email, Office, Team, Property ID, Language, Reason`)
-   and an empty one for the outbox (the tabs are created on the first run). Create a Drive folder for the reports.
-2. Create an Apps Script project, enable the BigQuery advanced service (and Drive v3 if you use `DELETE_PERMANENTLY`; the manifest declares both) and copy the files in `src/` (with [clasp](https://github.com/google/clasp) or by hand).
-   Make the request form accept company accounts only and record the respondent's verified e-mail (Google Forms: restrict to your domain, collect verified e-mails).
-3. Copy `config.example.js` to `src/config.js` and fill it in. Start with `TEST_MODE: true`. Put `N8N_WEBHOOK_TOKEN` and `EDIT_KEY` in
-   Script Properties (Project settings → Script properties) rather than in the file: they take precedence over it.
-4. Run `dailyRun` once from the editor to authorise the scopes, then `installTriggers`.
-5. Import the n8n workflows, create the Header Auth credential (`X-Webhook-Token` = `N8N_WEBHOOK_TOKEN`), set `ALLOWED_DOMAINS` and `REPORTS_FOLDER_ID` in the mailer's check node,
-   pick the alerts workflow as the mailer's error workflow and activate them. Set `LISTING_URL_PATTERN` to your portal's listing address (`{id}` = ad id).
+1. **Request form and sheet.** Create the form in Google Forms with the questions *Property ID*, *Language* and *Reason* (*Agent email* is optional).
+   In *Settings → Responses* collect **verified** e-mail addresses and accept responses from your organisation only. Link it to a new Google Sheet:
+   the responses tab gets `Timestamp, Email address, Property ID, Language, Reason`. Rename that tab to `Requests` (or set `REQUESTS_TAB`) and add a
+   **`Status`** column by hand at the end. A form in Spanish works too (*Marca temporal*, *Dirección de correo electrónico*, *Estado*, *Idioma*): Apps Script
+   accepts those headers, and the n8n mailer needs one change (rename the header to `Timestamp`, or set *Marca temporal* in its node **Request -> Done**: see the workflow's first note).
+   Responses stay in that sheet: the system never deletes them, so remove old rows when you no longer need them.
+   Create an empty Google Sheet for the outbox (its tabs are created on the first run) and a Drive folder for the reports.
+2. **Apps Script.** Create the project from the request sheet (*Extensions → Apps Script*): the *Market reports* menu (`onOpen`) only appears in a project bound
+   to a sheet; a standalone project works the same without it. Own it with a dedicated Google account of the agency rather than a person's (it owns the triggers
+   and the reports folder). Enable the BigQuery advanced service (and Drive v3 if you use `DELETE_PERMANENTLY`; the manifest declares both) and copy the files in
+   `src/` by hand or with [clasp](https://github.com/google/clasp) from the repository root: `clasp clone <scriptId> --rootDir src`, then `clasp push`.
+   `SampleData.gs` (1.3 MB of fictitious data) is only read with `DATA_SOURCE: 'sample'`: leave it out of a production project (add it to `.claspignore`).
+3. **BigQuery.** In the Google Cloud project of `BQ_PROJECT`: enable the BigQuery API and link a billing account (the weekly import loads rows by streaming,
+   which the free sandbox does not allow; a daily load of 2–3 GB stays inside the free 1 TB a month). Load the tables of [Data schema](#data-schema).
+   Give the Apps Script account *BigQuery Job User* on the project and *BigQuery Data Viewer* on the dataset; give the n8n Google credential *BigQuery Job User*
+   and *BigQuery Data Editor* on the dataset (it writes `portal_positioning`). Keep `BQ_MAX_BYTES_BILLED` and `BQ_MAX_BYTES_PER_RUN` as they are unless the
+   run log shows a need.
+4. **Configuration.** Copy `config.example.js` to `src/config.js` and fill it in. Put `N8N_WEBHOOK_TOKEN` and `EDIT_KEY` in Script Properties
+   (*Project settings → Script properties*) rather than in the file: they take precedence over it. `EDIT_KEY` is a convenience, not a password: never reuse a real one
+   (every report carries a hash of it, so anyone with a report can try keys offline).
+   Start with `TEST_MODE: true`: every e-mail goes to `TEST_EMAIL`, but form requests are still processed and their status changes in the real sheet.
+   To test without touching agents' requests, also set `RUN_FORM_REQUESTS: false` (sweep only) or point `REQUESTS_SHEET_ID` at a copy of the sheet.
+5. **First run.** Run `dailyRun` once from the editor to authorise the scopes, then `installTriggers` (from the editor, or from the menu in a bound project).
+6. **n8n.** Import the workflows, create the Header Auth credential (`X-Webhook-Token` = `N8N_WEBHOOK_TOKEN`), set `ALLOWED_DOMAINS` and `REPORTS_FOLDER_ID` in the
+   mailer's check node and `LISTING_URL_PATTERN` to your portal's listing address (`{id}` = ad id). On self-hosted n8n start it with
+   `N8N_CONCURRENCY_PRODUCTION_LIMIT=1` (one production execution at a time; on n8n Cloud concurrency depends on the plan). Pick the alerts workflow in the mailer's
+   *Settings → Error workflow*: an error workflow runs when it is called and needs no activation. Activate the mailer and the weekly import.
 
 `EDIT_KEY` is cosmetic: it keeps an owner from editing a report by accident, it is not access control (the page is a file the recipient has).
 Edit mode is opened by adding `#edit` or `?edit` to the report's address; with an empty `EDIT_KEY` it is off.
@@ -167,4 +189,4 @@ Edit mode is opened by adding `#edit` or `?edit` to the report's address; with a
 `tools/load-gas.mjs` loads every `.gs` file into a Node VM together with `tools/gas-shim.js`, an in-memory simulation of
 SpreadsheetApp, DriveApp, PropertiesService, LockService, ScriptApp, UrlFetchApp, HtmlService and Utilities. `runDaily()` calls
 `dailyRun` and then every `continueRun` trigger it schedules, like Apps Script would. `FIXED_NOW` pins "today" so the results are reproducible.
-`tests/run.mjs` (114 tests) also runs the report's own script against a minimal fake DOM to check what the page renders. Node 22 or later.
+`tests/run.mjs` (143 tests) also runs the report's own script against a minimal fake DOM to check what the page renders. Node 22 or later.

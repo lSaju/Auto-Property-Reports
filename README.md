@@ -84,8 +84,8 @@ they understand rather than a request they resist.
 | 2 | How visible is the listing? | How many agencies advertise the same home on the main portal and our position | Exclusive / shown first / behind another agency |
 | 3 | Who is interested? | Enquiries by source, days since the last one | Alert from day 20 |
 | 4 | How does the price compare with the market? | Market price, P25–P75 range, reliability, 9-tier scale, **chart of the home among every similar home**, “asks more than N of 10”, **price simulator** (tier, time to sell, buyer searches reached) | Not published when reliability is low |
-| 5 | What would happen at other prices? | **Scenarios**: current price, top of the market range, market price, a competitive price and the owner’s own simulation, each with its position, typical time to sell and the buyer searches it appears in | Top of the range only when above the market price and never more than +6.5% over it; competitive price 2–7% below the market price, and below the asking price |
-| 6 | Which homes were compared? | **Map** of the comparables around the home and the table (sortable, filterable); **click a home on the map or untick it and every figure recalculates** | Duplicates across portals merged |
+| 5 | What would happen at other prices? | **Scenarios**: current price, top of the market range, market price, a competitive price and the owner’s own simulation, each with its position, typical time to sell and the buyer searches it appears in | Upper market price only when at least 2% above the market price and below the asking price, never more than +6.5% over the market price; competitive price 2–7% below the market price, and below the asking price; a proposed price is always at least 3% below the asking price |
+| 6 | Which homes were compared? | **Map** of the comparables around the home and the table (sortable, filterable); **click a home on the map (on a touch screen: tap to see it, tap again) or untick it and every figure recalculates**, recommendation and next steps included | Duplicates across portals merged |
 | 7 | How long do homes take to sell? | How long the withdrawn similar homes were listed, negotiation margin of recent sales and **how long homes priced in line vs >10% above took to leave the market** in the area | Evidence only with 8+ homes off the market per group and a clear difference |
 | 8 | How is the listing performing online? | Weekly views and e-mail contacts (up to 26 weeks), last 4 weeks vs previous 4 | |
 | 9 | What has your agent done? | Viewings, brochures, enquiries handled | Zero values hidden |
@@ -106,8 +106,9 @@ The agent's e-mail is a one-screen **briefing**: key figures, diagnosis with the
    The long tail and the property itself get zero. If too few homes are similar enough, the similarity threshold relaxes step by step,
    and the confidence is lowered. No single home carries more than 15% of the total weight, so leaving one out never swings the result.
 3. **Outliers.** Robust z-score (MAD) of log price per m² inside the weighted neighbourhood, plus a hard band around the market price, re-checked until stable.
-4. **Size and condition.** Bigger homes cost less per m². A weighted regression of log(€/m²) on log(area) adjusts every comparable to the
-   subject's size, damped when the subject is far outside the sample's sizes; a condition grid (to renovate −15%, new +10%) brings each one to the subject's condition.
+4. **Size and condition.** Bigger homes cost less per m². Every comparable is adjusted to the subject's size with a size elasticity of −0.18 by default
+   (a home twice as large asks about 12% less per m²); with 25 or more weighted comparables it is estimated from them instead (a weighted regression of log(€/m²)
+   on log(area), kept between −0.35 and +0.05), and it is damped when the subject is far outside the sample's sizes; a condition grid (to renovate −15%, new +10%) brings each one to the subject's condition.
 5. **Reference.** Weighted median of the adjusted prices, with the weighted P25–P75 (the middle half of the similar homes) as the market range.
 6. **Confidence.** Effective sample size, dispersion and distance → high / medium / low. Low means the price sections are **not published**
    and the e-mail explains why: a wrong number in front of an owner costs more than no number.
@@ -123,7 +124,7 @@ The agent's e-mail is a one-screen **briefing**: key figures, diagnosis with the
 | ![Next steps](assets/screenshots/15-next-steps.png) **Next steps** and FAQ for the owner | ![Comparables map and table](assets/screenshots/04-comparables.png) **Comparables**: click a home on the map, everything recalculates |
 | ![Report gallery](assets/screenshots/11-demo-reports.png) **All reports** of the run, each in a different situation | ![Daily run](assets/screenshots/12-demo-daily-run.png) **Daily run**: form, outbox, run log |
 | ![Enquiries by source](assets/screenshots/05-enquiries-and-activity.png) **Enquiries** by source | ![Report in Spanish](assets/screenshots/07-spanish.png) **Spanish** version |
-| ![Weekly portal activity](assets/screenshots/06-portal-activity.png) **Portal activity** | ![Price not published](assets/screenshots/08-price-not-published.png) **Low reliability**: price withheld, with the reason |
+| ![Weekly portal activity](assets/screenshots/06-portal-activity.png) **Portal activity** | ![Price not published](assets/screenshots/08-price-not-published.png) **No automatic price**: a home too large for a price per m², with the reason |
 | ![E-mail to the agent](assets/screenshots/10-email-sweep.png) **E-mail** to the agent, with talking points | |
 
 <img src="assets/screenshots/09-mobile.png" alt="Report on a phone" width="260">
@@ -136,7 +137,7 @@ The agent's e-mail is a one-screen **briefing**: key figures, diagnosis with the
 - **Who receives what:** form requests from addresses outside `ALLOWED_REQUESTER_DOMAINS` never receive a report (it goes to the listing agent); before Gmail, n8n checks again that every recipient is in an allowed domain; the requester is taken from the address Google Forms verifies ("Email address"), not from a typed field; the webhook must be `https` and requires a token (without one Apps Script does not call it), which can live in Script Properties instead of a file; the positioning upload form requires basic auth.
 - **Sending:** before Gmail, n8n checks the report file in Drive (it exists, is not in the bin and sits in a day folder of the reports folder). It then re-reads the row and claims it only if nobody changed it (*SENDING*, with its execution id, time and attempt), waits a few seconds, reads it again and sends only if the claim is still its own, so the webhook run and the hourly safety net do not send the same e-mail twice. Sheets has no transactions: two claims would have to land more than those seconds apart after reading the same row, which a run that reads and claims in under a second does not do; for complete certainty run n8n with one production execution at a time. A row left in *SENDING* for 30 minutes is retried once, then marked *ERROR* for a person to check; a failed check, download or send marks the row *ERROR* and the loop continues; an error workflow e-mails the data team when an execution fails.
 - **Honest numbers:** no verdict without an asking price; the proposed price is always below the current one; evidence is shown only when the sample supports it; report, simulator and e-mail use the same unrounded figures. Comparables asking more than 35% above or 26% below the market price per m² are set aside, as an appraiser would; the sample data is calibrated on a real coastal market (most owners above the market, negotiation margins of 3–8%, 1,600–5,000 €/m²) and the tests check it.
-- **Checked automatically:** on every push and pull request, GitHub Actions runs `npm test` (114 tests, Node only), rebuilds the sample data and the demo and checks they match the committed copy, and runs `npm run check`, which opens every page of the demo in headless Chrome, on a desktop and on a 390 px phone, exercises the main interactions (map by mouse and touch, checkboxes, sorting, filters, simulator, clear and select all, language, edit mode) and fails on any error, CSP violation, leftover placeholder, overflow or text too small to read.
+- **Checked automatically:** on every push and pull request, GitHub Actions runs `npm test` (143 tests, Node only), rebuilds the sample data and the demo and checks they match the committed copy, and runs `npm run check`, which opens every page of the demo in headless Chrome on a desktop, and every report also on a 390 px phone, exercises the main interactions (map by mouse and touch, checkboxes, sorting, filters, simulator, clear and select all, language, edit mode) and fails on any error, CSP violation, leftover placeholder, overflow or text too small to read.
 
 ---
 
@@ -169,16 +170,20 @@ src/                 Apps Script project (what gets deployed)
   SampleData.gs      generated fictitious data: 120 properties, 1,900+ market listings, 5 towns
   appsscript.json    Apps Script manifest: time zone, BigQuery and Drive advanced services, OAuth scopes
 n8n/                 workflow templates: report mailer, mailer alerts (error workflow), weekly positioning import
+demo/                the demo built from the sample data: index.html and reports/ (published on GitHub Pages)
+assets/              screenshots, link preview image, impact chart
 .github/workflows/   CI: tests, reproducible demo, browser check
 tools/               sample data generator, Apps Script simulator for Node, demo builder, browser check, screenshots, impact chart
-tests/run.mjs        114 tests: engine, criteria, owner evidence, e-mails, pipeline end to end and recovery, report safety, beta-test fixes
+tests/run.mjs        143 tests: engine, criteria, owner evidence, e-mails, pipeline end to end and recovery, report safety, beta-test fixes
 docs/                architecture (English and Spanish), CHANGELOG.md
 config.example.js    template of src/config.js
 llms.txt             plain-text map of the repository for AI assistants
+package.json         npm scripts (no dependencies)
+LICENSE              source-available licence: evaluation only
 ```
 
 ```bash
-npm test             # 114 tests, no dependencies (Node 22 or later)
+npm test             # 143 tests, no dependencies (Node 22 or later)
 npm run data         # regenerate the fictitious data
 npm run demo         # build the demo in demo/
 npm run build        # regenerate data + demo + tests

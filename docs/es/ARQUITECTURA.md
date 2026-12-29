@@ -6,7 +6,7 @@
 
 | Componente | Papel | Archivos |
 |---|---|---|
-| Formulario de Google + hoja | Los agentes piden un informe (inmueble, idioma, motivo). Columna de estado: *Pending → In queue → Done* (o *Not found*, *Duplicate*) | (los tuyos) |
+| Formulario de Google + hoja | Los agentes piden un informe (inmueble, idioma, motivo). Una respuesta nueva tiene *Status* vacío, que se lee como *Pending*; después *In queue → Done* (o *Not found*, *Duplicate*) | (los tuyos) |
 | Apps Script | Ejecución diaria: elige el trabajo, carga datos, estudia cada inmueble, genera el informe y deja el correo en cola | `src/*` |
 | BigQuery | Cartera, contactos, posicionamiento y estadísticas semanales del portal, feed de mercado, cierres | `src/Queries.gs` |
 | Google Drive | Una carpeta por día (`AAAA-MM-DD`) con los informes y la caché de datos del día; a los 7 días va a la papelera de Drive (que Drive vacía a los 30 días aproximadamente) o, con `DELETE_PERMANENTLY`, se borra definitivamente | |
@@ -80,18 +80,22 @@ Criterios de cada párrafo (en `Analysis.gs` y `Texts.gs`):
 
 - **Visibilidad:** no publicado / solo nuestra agencia / somos los primeros / estamos en la posición *n* de *m* agencias.
 - **Contactos:** ninguno / *n* contactos, origen principal y su peso (redondeo simple); desde el día 20 sin contactos, una llamada a la acción.
-- **Recomendación:** sin publicar en el portal → publicar; precio retenido → valoración; desde «claramente por encima» → revisar el precio (ajustarlo, si no hay contactos);
-  «por encima» → vigilarlo (ajustarlo, si no hay contactos); por debajo del mercado → confirmar que es intencionado; después visibilidad, presentación (sin contactos) y «mantener».
+- **Recomendación:** sin publicar en el portal → publicar (y, desde «por encima», también revisar el precio); precio retenido → valoración; desde «claramente por encima» → revisar el precio (ajustarlo, si no hay contactos),
+  con el tamaño del paso en € y %, y dos etapas acordadas a partir de una rebaja del 15 %; «por encima» → vigilarlo (ajustarlo, si no hay contactos); por debajo del mercado → confirmar que es intencionado o,
+  con poco interés (sin contactos, o tras dos meses como mucho un contacto al mes), revisar antes presentación, visibilidad y las propias comparables; después visibilidad, presentación (sin contactos) y «mantener».
   El tramo sigue a la desviación tal como se muestra (redondeada a 0,1 %).
 - **Precio:** desviación del €/m² pedido respecto a la referencia → uno de 9 tramos (de «muy por debajo del mercado» a «fuera de mercado»),
   cada uno con su recomendación; desde «claramente por encima» incluye un precio propuesto: el menor entre P75 y el precio de mercado + 6,5 %, × superficie,
-  redondeado a la baja a 5.000 y siempre al menos 5.000 por debajo del precio actual (si no, no se muestra precio propuesto).
+  redondeado a la baja a 5.000. Debe quedar al menos un 3 % (y 5.000 €) por debajo del precio actual: si no, se propone la rebaja mínima del 3 % siempre que no baje del
+  precio de mercado; si tampoco, el precio de mercado; si tampoco, no hay precio propuesto. Una propuesta justo por encima de un filtro de búsqueda habitual (405.000 € cuando
+  los compradores filtran «hasta 400.000 €») baja al filtro cuando está como mucho un 2 % por debajo y sigue a menos de un 2 % del precio de mercado. Por encima del precio de
+  mercado pero aún dentro del rango P25–P75, los textos dicen las dos cosas.
 - **Sin precio pedido, o precio retenido:** sin veredicto, sin gráfico de posición, y sin precio de mercado, rango, desviación, tramo ni precio propuesto en los datos de la página.
 - **Escenarios:** precio actual, precio de mercado, precio alto de mercado (solo cuando supera el de mercado en al menos un 2 % y queda por debajo del precio pedido), un precio competitivo
   (alrededor de un 3 % por debajo del de mercado, nunca por encima de P25 + 3 %, entre un 2 y un 7 % por debajo del de mercado en múltiplos de 5.000 €, y solo por debajo del precio pedido)
   y la simulación del propietario, marcada en la fila con la que coincide cuando coincide con una.
 - **Tiempo de venta:** cuánto estuvieron publicadas las viviendas similares ya retiradas (mediana, desde 3 viviendas); y la mediana de días publicados de las ya retiradas (normalmente vendidas)
-  a precio de mercado (≤ 5 % por encima) frente a las de más de un 10 % por encima, en la misma búsqueda; solo con 8 o más retiradas en cada grupo y cuando las sobrevaloradas tardaron al menos un 15 % más.
+  a precio de mercado (entre un 5 % por debajo y un 5 % por encima) frente a las de más de un 10 % por encima, en la misma búsqueda; solo con 8 o más retiradas en cada grupo y cuando las sobrevaloradas tardaron al menos un 15 % más.
 - **Puntos fuertes:** hasta tres cosas que funcionan (exclusiva, primera posición, contactos, tendencia de visitas, visitas presenciales…).
 - **Próximos pasos:** revisar / ajustar / vigilar / mantener / confirmar el precio o tasar, publicar o visibilidad, presentación (solo en anuncios publicados sin contactos o que pierden visitas), seguimiento y fecha de la próxima revisión (`NEXT_REVIEW_DAYS`), cada uno con quién se encarga.
 - **Búsquedas de compradores:** con `SEARCH_PRICE_STEPS` el informe muestra el tramo de búsqueda del portal en que cae el precio y el umbral justo por debajo.
@@ -149,15 +153,33 @@ acceso solo a la carpeta de informes (por ejemplo, una cuenta dedicada con la qu
 
 Desplegar el sistema requiere permiso escrito del autor ([LICENSE](../../LICENSE), apartado 2c). Estos son los pasos de un despliegue con licencia.
 
-1. Crea una hoja de Google para las respuestas del formulario (pestaña `Requests`, columnas `Timestamp, Status, Agent email, Office, Team, Property ID, Language, Reason`)
-   y otra vacía para la salida (las pestañas se crean en la primera ejecución). Crea una carpeta de Drive para los informes.
-2. Crea un proyecto de Apps Script, activa el servicio avanzado de BigQuery (y Drive v3 si usas `DELETE_PERMANENTLY`; el manifiesto declara los dos) y copia los archivos de `src/` (con [clasp](https://github.com/google/clasp) o a mano).
-   Haz que el formulario de peticiones acepte solo cuentas de la empresa y registre el e-mail verificado de quien responde (Google Forms: restringir al dominio, recopilar e-mails verificados).
-3. Copia `config.example.js` a `src/config.js` y rellénalo. Empieza con `TEST_MODE: true`. Guarda `N8N_WEBHOOK_TOKEN` y `EDIT_KEY` en las
-   Propiedades del script (Configuración del proyecto → Propiedades del script) en lugar de en el archivo: tienen prioridad sobre él.
-4. Ejecuta `dailyRun` una vez desde el editor para autorizar los permisos y después `installTriggers`.
-5. Importa los flujos de n8n, crea la credencial Header Auth (`X-Webhook-Token` = `N8N_WEBHOOK_TOKEN`), pon `ALLOWED_DOMAINS` y `REPORTS_FOLDER_ID` en el nodo de comprobación del envío,
-   elige el flujo de avisos como flujo de errores del envío y actívalos. Pon en `LISTING_URL_PATTERN` la dirección de los anuncios de tu portal (`{id}` = id del anuncio).
+1. **Formulario y hoja de peticiones.** Crea el formulario en Google Forms con las preguntas *Property ID*, *Language* y *Reason* (*Agent email* es opcional).
+   En *Configuración → Respuestas* recopila direcciones de correo **verificadas** y acepta respuestas solo de tu organización. Vincúlalo a una hoja de Google nueva:
+   la pestaña de respuestas queda con `Timestamp, Email address, Property ID, Language, Reason`. Cambia el nombre de esa pestaña a `Requests` (o ajusta `REQUESTS_TAB`) y añade
+   a mano una columna **`Status`** al final. Un formulario en español también funciona (*Marca temporal*, *Dirección de correo electrónico*, *Estado*, *Idioma*): Apps Script
+   acepta esas cabeceras, y el envío de n8n necesita un cambio (renombrar la cabecera a `Timestamp` o poner *Marca temporal* en su nodo **Request -> Done**: ver la primera nota del flujo).
+   Las respuestas se quedan en esa hoja: el sistema nunca las borra, así que elimina las filas antiguas cuando ya no las necesites.
+   Crea una hoja de Google vacía para la salida (sus pestañas se crean en la primera ejecución) y una carpeta de Drive para los informes.
+2. **Apps Script.** Crea el proyecto desde la hoja de peticiones (*Extensiones → Apps Script*): el menú *Market reports* (`onOpen`) solo aparece en un proyecto vinculado
+   a una hoja; un proyecto independiente funciona igual, sin él. Que sea de una cuenta de Google dedicada de la agencia y no de una persona (es la dueña de los activadores
+   y de la carpeta de informes). Activa el servicio avanzado de BigQuery (y Drive v3 si usas `DELETE_PERMANENTLY`; el manifiesto declara los dos) y copia los archivos de
+   `src/` a mano o con [clasp](https://github.com/google/clasp) desde la raíz del repositorio: `clasp clone <scriptId> --rootDir src` y después `clasp push`.
+   `SampleData.gs` (1,3 MB de datos ficticios) solo se lee con `DATA_SOURCE: 'sample'`: déjalo fuera de un proyecto en producción (añádelo a `.claspignore`).
+3. **BigQuery.** En el proyecto de Google Cloud de `BQ_PROJECT`: activa la API de BigQuery y vincula una cuenta de facturación (la importación semanal carga filas por streaming,
+   que el entorno de pruebas gratuito no permite; una carga diaria de 2–3 GB queda dentro del 1 TB gratuito al mes). Carga las tablas del [esquema de datos](#esquema-de-datos).
+   Da a la cuenta de Apps Script *BigQuery Job User* en el proyecto y *BigQuery Data Viewer* en el conjunto de datos; da a la credencial de Google de n8n *BigQuery Job User*
+   y *BigQuery Data Editor* en el conjunto de datos (escribe `portal_positioning`). Deja `BQ_MAX_BYTES_BILLED` y `BQ_MAX_BYTES_PER_RUN` como están salvo que el
+   registro de ejecuciones muestre que hace falta.
+4. **Configuración.** Copia `config.example.js` a `src/config.js` y rellénalo. Guarda `N8N_WEBHOOK_TOKEN` y `EDIT_KEY` en las Propiedades del script
+   (*Configuración del proyecto → Propiedades del script*) en lugar de en el archivo: tienen prioridad sobre él. `EDIT_KEY` es una comodidad, no una contraseña: nunca reutilices una real
+   (cada informe lleva un hash de ella, así que quien tenga un informe puede probar claves sin conexión).
+   Empieza con `TEST_MODE: true`: todos los correos van a `TEST_EMAIL`, pero las peticiones del formulario se procesan igual y su estado cambia en la hoja real.
+   Para probar sin tocar las peticiones de los agentes, pon también `RUN_FORM_REQUESTS: false` (solo barrido) o apunta `REQUESTS_SHEET_ID` a una copia de la hoja.
+5. **Primera ejecución.** Ejecuta `dailyRun` una vez desde el editor para autorizar los permisos y después `installTriggers` (desde el editor, o desde el menú en un proyecto vinculado).
+6. **n8n.** Importa los flujos, crea la credencial Header Auth (`X-Webhook-Token` = `N8N_WEBHOOK_TOKEN`), pon `ALLOWED_DOMAINS` y `REPORTS_FOLDER_ID` en el nodo de
+   comprobación del envío y en `LISTING_URL_PATTERN` la dirección de los anuncios de tu portal (`{id}` = id del anuncio). En n8n autoalojado arráncalo con
+   `N8N_CONCURRENCY_PRODUCTION_LIMIT=1` (una ejecución de producción a la vez; en n8n Cloud la concurrencia depende del plan). Elige el flujo de avisos en
+   *Settings → Error workflow* del envío: un flujo de errores se ejecuta cuando se le llama y no hace falta activarlo. Activa el envío y la importación semanal.
 
 `EDIT_KEY` es cosmética: evita que un propietario edite un informe por descuido, no es un control de acceso (la página es un archivo que tiene quien la recibe).
 El modo edición se abre añadiendo `#edit` o `?edit` a la dirección del informe; con `EDIT_KEY` vacía está desactivado.
@@ -167,4 +189,4 @@ El modo edición se abre añadiendo `#edit` o `?edit` a la dirección del inform
 `tools/load-gas.mjs` carga todos los `.gs` en una VM de Node junto con `tools/gas-shim.js`, una simulación en memoria de
 SpreadsheetApp, DriveApp, PropertiesService, LockService, ScriptApp, UrlFetchApp, HtmlService y Utilities. `runDaily()` llama a
 `dailyRun` y después a cada activador `continueRun` que programa, como haría Apps Script. `FIXED_NOW` fija «hoy» para que los resultados sean reproducibles.
-`tests/run.mjs` (114 pruebas) también ejecuta el propio script del informe sobre un DOM simulado mínimo para comprobar lo que dibuja la página. Node 22 o posterior.
+`tests/run.mjs` (143 pruebas) también ejecuta el propio script del informe sobre un DOM simulado mínimo para comprobar lo que dibuja la página. Node 22 o posterior.

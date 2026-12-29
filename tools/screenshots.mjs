@@ -35,7 +35,7 @@ const SHOTS = [
   { f: '07-spanish', p: R + 'BH-1120_2026-12-07_es.html', lang: 'es' },
   { f: '08-price-not-published', p: R + 'BH-1135_2026-12-07_es.html', lang: 'en', at: '#s-price' },
   { f: '09-mobile', p: R + 'BH-1166_2026-12-07_en.html', w: 390, h: 844, mobile: true },
-  { f: '10-email-sweep', p: 'demo/index.html', at: '#emails', h: 1100, js: 'show(' + 8 + ')' },
+  { f: '10-email-sweep', p: 'demo/index.html', at: '#emails', h: 1400, js: 'show(' + 8 + ')' },
   // Link preview (Open Graph / social cards): 1200 × 630, the size every network expects
   { f: 'og-image', dir: 'assets', p: R + 'BH-1043_2026-12-07_es.html', lang: 'en', w: 1200, h: 630 },
 ];

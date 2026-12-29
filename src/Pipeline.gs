@@ -444,7 +444,7 @@ function sheet_(spreadsheetId, tab, headers, textCols) {
 function headerIndex_(row) {
   // Accents dropped first, so the Spanish headers of Google Forms ("Dirección de correo electrónico") match too
   var norm = row.map(function (h) { return String(h).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, ''); }), H = {};
-  var want = { status: ['status'], property_id: ['propertyid', 'property', 'reference'], language: ['language', 'reportlanguage'],
+  var want = { status: ['status', 'estado'], property_id: ['propertyid', 'property', 'reference', 'referencia', 'inmueble'], language: ['language', 'reportlanguage', 'idioma'],
                // The address Google Forms verifies ("Email address", collected from the signed-in account) wins over one typed in a question
                agent_email: ['emailaddress', 'direcciondecorreoelectronico', 'agentemail', 'email', 'correoelectronico'], timestamp: ['timestamp', 'marcatemporal'] };
   var optional = { timestamp: true };

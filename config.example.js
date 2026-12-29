@@ -5,6 +5,7 @@
 var CONFIG_OVERRIDES = {
   COMPANY_NAME: 'Your Agency',
   SUPPORT_EMAIL: 'data@your-agency.example',
+  TEAM_NAME: { en: 'Analytics Team', es: 'Equipo de Datos' },   // signs the e-mails and the report footer
 
   DATA_SOURCE: 'bigquery',
   BQ_PROJECT: 'your-gcp-project',
@@ -28,11 +29,14 @@ var CONFIG_OVERRIDES = {
   CC_EXCLUDED: [],
   BCC_BY_RECIPIENT: {},
 
-  TEST_MODE: true,            // start in test mode: everything goes to TEST_EMAIL
+  TEST_MODE: true,            // start in test mode: everything goes to TEST_EMAIL (form requests still change status in the real sheet)
+  RUN_FORM_REQUESTS: true,    // false while testing against the real form: sweep only, agents' requests untouched
   TEST_EMAIL: 'you@your-agency.example',
   TEST_MAX_PROPERTIES: 3,
 
   TIMEZONE: 'Europe/Madrid',
+  RUN_HOUR: 9,                // the daily run starts within this hour (office time)
+  RETENTION_DAYS: 7,          // day folders (reports and data cache) older than this go to the Drive bin
   MAX_FORM_REPORTS_PER_DAY: 60,
   MAX_FORM_REPORTS_PER_REQUESTER: 15,
   DELETE_PERMANENTLY: false,  // true: old day folders are deleted for good (Drive advanced service v3, declared in appsscript.json;
@@ -44,5 +48,5 @@ var CONFIG_OVERRIDES = {
   // The main portal's listing page for the "View" links; {id} = portal ad id. Empty: the market feed's own URL
   LISTING_URL_PATTERN: 'https://your-portal.example/listing/{id}',
 
-  EDIT_KEY: ''                // cosmetic: keeps owners from editing by accident; set it in Script Properties. Empty: edit mode off
+  EDIT_KEY: ''                // cosmetic: keeps owners from editing by accident; never a real password (reports carry its hash). Script Properties. Empty: off
 };
