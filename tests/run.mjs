@@ -516,19 +516,23 @@ function renderClient(html, { hash = '', width = 1000, storage = {} } = {}) {
       assert.match(page, /class="mid" style="left:38\.9%"/, '"In line" under the fourth segment');
     }
   });
-  test('scenarios: market price always shown, competitive price 3-7 % below it, "top of the range" only above it', () => {
-    for (const m of pub.slice(0, 60)) {
+  test('scenarios: market and current price always shown; competitive 2-7 % below the market and below the asking price; upper price only between them', () => {
+    let quicks = 0;
+    for (const m of pub) {
       const es = G.buildReportModel_(m.id, idx, { lang: 'es' }), page = renderClient(G.renderReport_(es));
       const scen = page.slice(page.indexOf('class="tbl-wrap scen"'), page.indexOf('</table>', page.indexOf('class="tbl-wrap scen"')));
-      const rows = [...scen.matchAll(/<th scope="row" class="l">([^<]+)<\/th><td><b>([\d.]+) €/g)].map(x => ({ name: x[1], price: +x[2].replace(/\./g, '') }));
-      const market = rows.find(r => /^Precio de mercado/.test(r.name)), quick = rows.find(r => /^Precio competitivo|^Venta rápida/.test(r.name)) || rows[rows.length - 1];
+      const rows = [...scen.matchAll(/<th scope="row" class="l">([^<]+)<\/th><td><b>([\d.]+)\u00a0€/g)].map(x => ({ name: x[1], price: +x[2].replace(/\./g, '') }));
+      const market = rows.find(r => /^Precio de mercado/.test(r.name)), quick = rows.find(r => /^Precio competitivo/.test(r.name));
       assert.ok(market, m.id + ': market row');
       assert.ok(rows.some(r => /Precio actual|precio actual/.test(r.name)), m.id + ': current row');
-      const mk = es.price.referenceExact * es.property.area;
-      if (quick !== market) assert.ok(quick.price <= mk * 0.97 + 1 && quick.price >= mk * 0.93 - 5000, m.id + ' competitive ' + (quick.price / mk - 1));
-      const high = rows.find(r => /^Parte alta/.test(r.name));
-      if (high) assert.ok(high.price > market.price, m.id + ': top of the range above the market price');
+      const mk = es.price.referenceExact * es.property.area, cur = es.property.price;
+      if (quick) { quicks++; const d = es.property.area * 0 + quick.price / mk - 1; assert.ok(d >= -0.07 && d < -0.02 + 1e-9, m.id + ' competitive ' + d); assert.ok(quick.price < cur, m.id + ': competitive below the asking price'); }
+      else assert.ok(es.price.tier <= 4, m.id + ': overpriced homes always get a competitive price');
+      const high = rows.find(r => /^Precio alto de mercado/.test(r.name));
+      if (high) { assert.ok(high.price > market.price && high.price < cur, m.id + ': upper price between the market and the asking price'); assert.ok(high.price / mk - 1 >= 0.015, m.id + ' upper price "in line"'); }
+      assert.doesNotMatch(scen, />ninguna</, m.id + ': never "pide más que ninguna"');
     }
+    assert.ok(quicks >= 80, 'competitive rows ' + quicks);
   });
   test('recommendations follow the situation (publish, below market, silent, overpriced)', () => {
     for (const m of models) {
@@ -675,6 +679,170 @@ function renderClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     assert.equal(wf.settings.timezone, 'Europe/Madrid');
   });
 }
+
+/* ====================================================================== 10. BETA ROUND 2 */
+/** Like renderClient, but keeps the page's event handlers so a test can click buttons and tick boxes. */
+function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
+  const json = html.match(/<script type="application\/json" id="report-data">([\s\S]*?)<\/script>/)[1];
+  const js = html.match(/<script>([\s\S]*?)<\/script><\/body>/)[1];
+  const els = {}, on = {}, attrs = {};
+  const el = () => ({ style: {}, innerHTML: '', textContent: '', firstChild: null, setAttribute(k, v) { attrs[k] = v; }, getAttribute() { return null; }, focus() {} });
+  const doc = {
+    getElementById: k => k === 'report-data' ? { textContent: json } : (els[k] = els[k] || el()),
+    createElement: () => el(), querySelectorAll: () => [], querySelector: () => null, addEventListener(t, f) { (on[t] = on[t] || []).push(f); }, activeElement: null,
+    body: { appendChild() {}, classList: { contains: () => false, add() {}, remove() {} } }, documentElement: {}, title: ''
+  };
+  const ls = { ...storage, getItem(k) { return k in this ? this[k] : null; }, setItem(k, v) { this[k] = String(v); }, removeItem(k) { delete this[k]; } };
+  const loc = { hash, search: '' }, won = {};
+  const win = { innerWidth: width, innerHeight: 800, addEventListener(t, f) { (won[t] = won[t] || []).push(f); }, print() {} };
+  vm.runInNewContext(js, { document: doc, window: win, localStorage: ls, location: loc, setTimeout, clearTimeout, JSON, Math, String, Object, Array, Date });
+  const button = data => ({ closest: s => s === 'button' ? { dataset: data } : null });
+  return {
+    html: () => els.app.innerHTML, attrs, loc, won,
+    click: data => on.click.forEach(f => f({ target: button(data) })),
+    tick: (i, checked) => on.change.forEach(f => f({ target: { matches: () => true, dataset: { i: String(i) }, checked } }))
+  };
+}
+{
+  const G = fresh();
+  const idx = G.indexData_(G.loadDailyData_());
+  const ids = G.SAMPLE_DATA.properties.map(p => p.property_id);
+  const models = ids.map(id => G.buildReportModel_(id, idx, {}));
+  const pub = models.filter(m => m.price.published), held = models.filter(m => !m.price.published);
+  const styles = readFileSync(new URL('../src/ReportStyles.html', import.meta.url), 'utf8');
+  const client = readFileSync(new URL('../src/ReportClient.html', import.meta.url), 'utf8');
+  const all = m => JSON.stringify(m.texts);
+
+  test('mobile: the hidden weight labels stay inside their scrolling table, the scenarios table is never cut, its first column is not the checkbox one', () => {
+    assert.match(styles, /\.tbl-wrap\{position:relative;/);
+    assert.match(styles, /\.tbl-wrap\.scen\{max-height:none\}/);
+    assert.match(styles, /\.tbl-wrap:not\(\.ro\):not\(\.scen\) th:first-child/);
+    assert.match(styles, /\.scale \.long\{display:none\}\.scale \.short\{display:inline\}/, 'short scale labels on phones');
+    assert.match(client, /function pageW\(\) \{ var d = document\.documentElement; return \(d && d\.clientWidth\)/, 'narrow drawing from the page width, not innerWidth');
+  });
+  test('print: recommendation and map never split, interactive hints hidden, the scenarios note kept, the FAQ restored after printing', () => {
+    const pr = styles.slice(styles.indexOf('@media print'));
+    assert.match(pr, /\.advice/); assert.match(pr, /\.mapbox/); assert.match(pr, /\.screen-only\{display:none!important\}|\.screen-only\{display:none/);
+    assert.doesNotMatch(pr, /,\.hint,/, 'the scenarios footnote prints');
+    assert.match(client, /afterprint/);
+    const page = renderClient(G.renderReport_(pub[0]));
+    assert.match(page, /<details class="screen-only">/, 'the simulator question is not printed');
+    assert.match(page, /<span class="screen-only"> (Select a dot|Seleccione un punto)/, 'the "select a dot" sentence is not printed');
+  });
+  test('withheld price: no adjusted price or weight per home leaves the server, no such columns, one reason everywhere', () => {
+    assert.ok(held.length >= 3);
+    for (const m of held) {
+      const page = renderClient(G.renderReport_(m)), data = JSON.parse(G.renderReport_(m).match(/id="report-data">([\s\S]*?)<\/script>/)[1]).model;
+      if (data.comparables) for (const r of data.comparables.rows) { assert.equal(r.j, null, m.id); assert.equal(r.w, null, m.id); }
+      assert.doesNotMatch(page, /€\/m² adjusted|Weight in the calculation|Market range|Rango de mercado/, m.id);
+      const reason = G.tr_(m.price.reason, 'en');
+      for (const t of [m.texts.en.recommendation, m.texts.en.price, m.texts.en.plan[0]]) assert.ok(t.includes(reason), m.id + ': ' + t);
+      assert.doesNotMatch(all(m), /not enough comparable homes|no hay suficientes viviendas comparables/, m.id + ': no second reason');
+      const mail = G.buildEmail_(m, { kind: 'sweep' });
+      assert.doesNotMatch(mail.html, /Untick comparables|desmárcala/, m.id + ': e-mail how-to without the simulator');
+    }
+  });
+  test('distances: withdrawn homes to 100 m, homes for sale to 10 m', () => {
+    for (const m of models) if (m.comparables) for (const r of m.comparables.rows) assert.equal(r.d % (r.s ? 10 : 100), 0, m.id + ' ' + r.d);
+  });
+  test('texts: no "upper part of the range" when the price is already inside it, no nested brackets, no "more visible" for premium listings', () => {
+    for (const m of models) {
+      const t = all(m);
+      if (m.price.published && m.price.unitExact <= m.price.p75) assert.doesNotMatch(t, /upper part of the market range|parte alta del rango/, m.id);
+      assert.doesNotMatch(t, /\([^)]*\(/, m.id + ': nested brackets');
+      assert.doesNotMatch(t, /aparece arriba|near the top of the results/, m.id);
+      if (m.visibility.published && m.visibility.package !== 'regular') assert.doesNotMatch(t, /more visible listing|anuncio más visible|featured package|paquete destacado/, m.id);
+      const keys = m.plan.map(s => s.k);
+      if (keys.includes('visibility')) assert.ok(!keys.includes('presentation'), m.id + ': one visibility step');
+      if (m.leads.daysSinceLast !== null && m.leads.daysSinceLast < 14) assert.ok(!keys.some(k => /^presentation/.test(k)), m.id + ': recent interest, no new presentation');
+    }
+  });
+  test('price advice agrees with itself: below-market price is not a strength, silent homes priced near the market are not told to review the price', () => {
+    for (const m of pub) {
+      if (m.price.tier <= 2) assert.ok(!m.strengths.includes('priceCompetitive'), m.id);
+      if (m.leads.daysSinceLast >= 20 && m.price.tier <= 5) assert.doesNotMatch(m.texts.es.leads, /revisar precio/, m.id);
+      if (m.price.tier === 5 && m.closings.margin !== null && 100 * m.price.deviation > m.closings.margin) {
+        assert.doesNotMatch(m.texts.en.price + m.texts.en.recommendation, /within the usual negotiation margin/, m.id);
+        assert.match(m.texts.en.price, /negotiation margin in the area/, m.id);
+      }
+    }
+  });
+  test('proposed price: at least 3 % below the asking price; the e-mail proposes exactly the report\'s figure and never a second price', () => {
+    let proposals = 0;
+    for (const m of pub) {
+      if (m.price.target) assert.ok((m.property.price - m.price.target) / m.property.price >= 0.03 - 1e-9, m.id);
+      const mail = G.buildEmail_(m, { kind: 'sweep' }), txt = mail.html.replace(/<[^>]+>/g, ' ');
+      if (m.price.tier >= 6 && m.price.target) {
+        proposals++;
+        assert.ok(txt.includes(G.fmtInt_(m.price.target, m.lang)), m.id + ': proposal in the e-mail');
+        assert.ok(m.texts[m.lang].recommendation.includes(G.fmtInt_(m.price.target, m.lang)) || m.texts[m.lang].plan[0].includes(G.fmtInt_(m.price.target, m.lang)), m.id + ': same figure in the report');
+        assert.doesNotMatch(txt, /appear to buyers searching “up to [\d,]+ €”|aparecería también para los compradores que buscan «hasta [\d.]+ €»/, m.id + ': no second price');
+      }
+      assert.doesNotMatch(txt, /working: [^.]*: /, m.id + ': no double colon');
+    }
+    assert.ok(proposals >= 30, 'proposals ' + proposals);
+  });
+  test('wording round 2: Spanish agreement, "views" vs "viewings", "withdrawn" not "sold", shares add up', () => {
+    for (const m of models) {
+      const t = all(m);
+      assert.doesNotMatch(t, /\b1 (retiradas|viviendas|contactos|similar homes)\b/, m.id);
+      assert.doesNotMatch(t, /vendidas recientemente|recently sold/, m.id);
+      assert.doesNotMatch(t, /visitas online/, m.id);
+      assert.doesNotMatch(t, /desde (Otros|Nuestra)|from (Other|Our) /, m.id + ': source in lower case mid-sentence');
+      const s = m.leads.bySource.map(x => x.pct), eq = m.leads.bySource.every(x => x.n === m.leads.bySource[0].n);
+      // Exactly 100 whenever whole or one-decimal shares can add up with equal counts kept equal; otherwise within one point
+      if (s.length) assert.ok(eq || Math.abs(s.reduce((a, b) => a + b, 0) - 100) <= 1, m.id + ' shares ' + s);
+      if (!m.property.published) assert.doesNotMatch(m.texts.es.agent, /se puso a la venta/, m.id);
+    }
+    const es = G.REPORT_UI.es;
+    assert.equal(es.wViews, 'Visualizaciones'); assert.match(es.d4, /retiradas recientemente/); assert.equal(es.scMoreNone, '0 de cada 10');
+  });
+  test('client: nothing selected shows no verdict; one home is "indicative", not a range; fewer than 8 homes means low reliability', () => {
+    const es = G.buildReportModel_('BH-1043', idx, { lang: 'es' }), c = liveClient(G.renderReport_(es));
+    c.click({ act: 'none' });
+    const none = c.html(), adv = none.slice(none.indexOf('class="advice"'), none.indexOf('</section>', none.indexOf('class="advice"')));
+    assert.match(adv, /Seleccione al menos una vivienda similar en la sección 5/); assert.doesNotMatch(adv, /por encima|ajustarlo/);
+    c.tick(0, true);
+    const one = c.html();
+    assert.match(one, /Solo hay una vivienda similar seleccionada/); assert.doesNotMatch(one, /1 viviendas/);
+    for (let i = 1; i < 4; i++) c.tick(i, true);
+    const few = c.html();
+    assert.match(few, /La fiabilidad de esta estimación es baja: se basa en 4 viviendas/); assert.match(few, /Con menos de 8 viviendas seleccionadas/);
+    assert.match(few, /frente a las \d+ viviendas del informe/, 'the change against the full selection is shown');
+  });
+  test('client: "pide más que" is weighted, so the market price sits near the middle; competitive and upper prices bracket it', () => {
+    for (const m of pub.slice(0, 40)) {
+      const page = renderClient(G.renderReport_(G.buildReportModel_(m.id, idx, { lang: 'en' })));
+      const row = page.match(/<th scope="row" class="l">Market price[^<]*<\/th>[\s\S]*?<\/tr>/);
+      const k = row && row[0].match(/(\d+) of 10 similar/);
+      if (k) assert.ok(+k[1] >= 3 && +k[1] <= 7, m.id + ' market price asks more than ' + k[1] + ' of 10');
+    }
+  });
+  test('client: edits mark only their own language; #edit added later shows the button; the slider value is read in the page\'s typography', () => {
+    const m = G.buildReportModel_('BH-1043', idx, { lang: 'en' }), html = G.renderReport_(m);
+    const ls = JSON.parse(html.match(/id="report-data">([\s\S]*?)<\/script>/)[1]).model;
+    const h = s => { let x = 5381; for (let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0; return (x >>> 0).toString(16); };
+    const key = 'brisa-report:' + ls.id + ':' + ls.generatedOn + ':' + h(JSON.stringify(ls.texts)) + ':edit:es:intro';
+    assert.doesNotMatch(renderClient(html, { storage: { [key]: 'Texto' } }), /edited-note/, 'a Spanish edit does not mark the English copy');
+    const c = liveClient(html);
+    assert.doesNotMatch(c.html(), /data-act="edit"/);
+    c.loc.hash = '#edit'; c.won.hashchange.forEach(f => f());
+    assert.match(c.html(), /data-act="edit"/);
+    assert.match(c.attrs['aria-valuetext'], /^€[\d,]+, \+[\d.]+%, /);
+  });
+  test('client: map dots are one tab stop with arrow keys, at least 24 px to tap; numbers never break from their unit', () => {
+    const page = renderClient(G.renderReport_(pub[0]));
+    assert.equal((page.match(/class="dot"[^>]*tabindex="0"/g) || []).length, 1);
+    assert.equal((page.match(/<rect class="b" tabindex="0"/g) || []).length, 1);
+    assert.doesNotMatch(page, /\d (€|%)</, 'no breaking space before a unit');
+    assert.match(client, /Math\.max\(rr, 12 \* ms\)/);
+  });
+  test('demo build: no hard-coded reason for withheld prices', () => {
+    const b = readFileSync(new URL('../tools/build-demo.mjs', import.meta.url), 'utf8');
+    assert.doesNotMatch(b, /'not enough comparable homes'/);
+  });
+}
+
 
 console.log(`\n${ok} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

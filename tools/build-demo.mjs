@@ -32,8 +32,9 @@ for (const f of files) writeFileSync(join(OUT, 'reports', f.name), f.content);
 const idx = ctx.indexData_(ctx.loadDailyData_());
 const reports = outbox.map((r, i) => {
   const m = ctx.buildReportModel_(r.property_id, idx, { lang: r.lang });
-  const tier = m.price.published ? ctx.PRICE_TIERS[m.price.tier - 1].label.en : 'Price withheld (low reliability)';
-  const dev = m.price.published ? ctx.signOf_(m.price.deviation) + Math.abs(100 * m.price.deviation).toFixed(1) + '% vs market' : 'not enough comparable homes';
+  // A withheld price shows the report's own reason (the same one the report and the e-mail give)
+  const tier = m.price.published ? ctx.PRICE_TIERS[m.price.tier - 1].label.en : 'No automatic price analysis';
+  const dev = m.price.published ? ctx.signOf_(m.price.deviation) + Math.abs(100 * m.price.deviation).toFixed(1) + '% vs market' : ctx.capital_(ctx.tr_(m.price.reason, 'en'));
   return { ...r, i, m, tier, dev, color: m.price.published ? ctx.PRICE_TIERS[m.price.tier - 1].color : '#9aa0a5',
     rec: m.texts.en.recommendation, why: r.kind === 'sweep' ? `Sent automatically: ${m.leads.daysSinceLast} days without enquiries` : 'Requested by the agent through the form' };
 });
