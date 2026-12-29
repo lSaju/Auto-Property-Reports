@@ -8,23 +8,34 @@
   // Saved edits belong to this exact report: a newer (or regenerated) report of the same property starts clean
   var LS = 'brisa-report:' + M.id + ':' + M.generatedOn + ':' + hash(JSON.stringify(M.texts)) + ':';
   var lang = store('lang'); if (!lang || !Object.prototype.hasOwnProperty.call(UI, lang) || D.langs.indexOf(lang) < 0) lang = M.lang;
-  // Edit mode is for the agent: the button only appears when the address ends in #edit (or has ?edit)
-  var CAN_EDIT = !!D.editHash && /(^|[#?&])edit\b/.test(String(location.hash) + String(location.search));
+  // Edit mode is for the agent: the button only appears when the address ends in #edit (or has ?edit); adding #edit to an open page works too
+  var CAN_EDIT = canEdit();
   var editMsg = '';
-  var narrow = isNarrow();
+  var narrow = isNarrow(), drawnW = chartW();
   var ROWS = M.comparables ? M.comparables.rows : [];
   var selected = ROWS.map(function () { return true; });
   var simPrice = M.property.price;
-  var sortKey = 'w', sortDir = -1, filter = 'all';
+  // Price withheld: the table has no weights, so it is sorted by distance
+  var sortKey = M.price.published ? 'w' : 'd', sortDir = M.price.published ? -1 : 1, filter = 'all';
+  var armed = null, lastPointer = 'mouse', focusAt = 0;
+  var MIN_N = SET.minComparables || 8;
   var MONTHS = {
     en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
     es: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
   };
-  var NAVY = '#17324a', BRASS = '#a07a45', ALERT = '#8f3b2e', MUTED = '#5f676e';
+  // BRASS_INK for text (4.5:1 on the light tiles); BRASS only for shapes
+  var NAVY = '#17324a', BRASS = '#a07a45', BRASS_INK = '#7f5f33', ALERT = '#8f3b2e', MUTED = '#5f676e';
 
   // ---------- helpers ----------
   function hash(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(16); }
-  function isNarrow() { return (window.innerWidth || 1000) < 600; }
+  function canEdit() { return !!D.editHash && /(^|[#?&])edit\b/.test(String(location.hash) + String(location.search)); }
+  /** Width of the page itself (not window.innerWidth, which a wide element can inflate on phones). */
+  function pageW() { var d = document.documentElement; return (d && d.clientWidth) || window.innerWidth || 1000; }
+  function isNarrow() { return pageW() < 600; }
+  /** Charts are drawn at about their real width on phones, so 11 px of text stays 11 px on screen. */
+  function chartW() { return isNarrow() ? Math.round(Math.min(Math.max(pageW() - 100, 220), 520)) : 860; }
+  /** Numbers never break away from their unit: "420.000 €", "+18,0 %". */
+  function nb(h) { return String(h).replace(/(\d) (€|%)/g, '$1\u00a0$2').replace(/€ (\d)/g, '€\u00a0$1'); }
   /** English typography (12%, €310,000, €3,250/m²), as the server does for the texts; Spanish keeps 12 % and 310.000 €. */
   function typo(h) { return lang !== 'en' ? h : String(h).replace(/(\d) %/g, '$1%').replace(/(\d[\d,.]*)( and | to |–)(\d[\d,.]*) €/g, '€$1$2$3 €').replace(/([−-]?)(\d[\d,.]*) €\/m²/g, '$1€$2/m²').replace(/([−-]?)(\d[\d,.]*) €/g, '$1€$2'); }
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(LS + k); if (v === null) localStorage.removeItem(LS + k); else localStorage.setItem(LS + k, v); } catch (e) { return null; } return null; }
@@ -48,8 +59,7 @@
   function leadsWord(k) { return k === 1 ? u().kpEnquiry : fill(u().kpEnquiries, { n: n(k) }); }
   function ago(d) { return d === 0 ? u().agoToday : d === 1 ? u().agoYesterday : fill(u().agoDays, { d: d }); }
   function moreThan(k) { return k === null ? '—' : k >= 10 ? u().scMoreAll : k <= 0 ? u().scMoreNone : fill(u().scMoreV, { k: k }); }
-  /** Share of similar homes asking less, out of 10: "all" and "none" only when literally all or none. */
-  function tenths(below, tot) { return !tot ? null : below === tot ? 10 : below === 0 ? 0 : Math.min(Math.max(Math.round(10 * below / tot), 1), 9); }
+  function share(x) { return x === Math.round(x) ? String(x) : pct(x, 1); }
   function km(m) { return m >= 1000 ? pct(m / 1000, m >= 10000 ? 0 : 1) + ' km' : n(m) + ' m'; }
 
   /** Editable text: edits are stored as plain text (never HTML) and always escaped when shown. */
@@ -86,13 +96,17 @@
     pts.sort(function (a, b) { return a[0] - b[0]; });
     return { ref: wq(pts, 0.5), p25: wq(pts, 0.25), p75: wq(pts, 0.75), n: pts.length, all: false };
   }
-  /** Price position for an asking price: deviation, tier, share of similar homes that ask less per m². */
+  /**
+   * Price position for an asking price: deviation, tier, and the share of similar homes asking less per m², weighted like
+   * the market price (so the market price itself sits at about 5 of 10).
+   */
   function positionFor(price, mk) {
     var unit = price === M.property.price && M.price.unitExact ? M.price.unitExact : price / M.property.area;
     var dev = mk.all && price === M.property.price && M.price.deviation !== undefined ? M.price.deviation : unit / mk.ref - 1;
-    var below = 0, tot = 0;
-    ROWS.forEach(function (r, i) { if (selected[i] && r.w > 0) { tot++; if (r.j < unit) below++; } });
-    return { unit: unit, dev: dev, tier: TIERS[tierOf(dev)], tierIndex: tierOf(dev) + 1, k: tenths(below, tot) };
+    var below = 0, tot = 0, nBelow = 0, n = 0;
+    ROWS.forEach(function (r, i) { if (selected[i] && r.w > 0) { tot += r.w; n++; if (r.j < unit) { below += r.w; nBelow++; } } });
+    var k = !n ? null : nBelow === n ? 10 : nBelow === 0 ? 0 : Math.min(Math.max(Math.round(10 * below / tot), 1), 9);
+    return { unit: unit, dev: dev, tier: TIERS[tierOf(dev)], tierIndex: tierOf(dev) + 1, k: k };
   }
   function priceState() { if (!M.price.published) return null; var mk = market(); if (!mk) return null; var p = positionFor(M.property.price, mk); p.mk = mk; return p; }
   /** Typical time to sell for a deviation, from the evidence of the area (null when there is none). */
@@ -114,12 +128,13 @@
   }
   /** The recommendation follows the tier on screen (it changes when comparables are unticked). */
   function recommendation(ps) {
-    if (!ps) return T('recommendation');
+    // Price published but every comparable unticked: no verdict at all, rather than the original one
+    if (!ps) return M.price.published && M.comparables ? fill(u().selectSome, { sec: secOf.comparables || 5 }) : T('recommendation');
     if (ps.mk.all) return T('recommendation');
     var R = D.recs, V = M.visibility, L = M.leads, t = ps.tierIndex, silent = L.daysSinceLast !== null && L.daysSinceLast >= SET.silentDay;
     var v = { sign: sign(ps.dev), pct: pct(Math.abs(ps.dev) * 100), target: targetFor(ps.mk), days: L.daysSinceLast,
               market: n(round5k(ps.mk.ref * M.property.area)) + ' €', pos: tr(t <= 3 ? R.posBelow : t === 4 ? R.posInLine : R.posAbove),
-              near: (R.near[lang] || R.near.en)[Math.min(t, 5) - 1] };
+              near: (R.near[lang] || R.near.en)[Math.min(t, 5) - 1], where: tr(R.where[whereFor(ps.mk)]), date: date(M.nextReview) };
     if (!V.published) return fill(tr(R.publish), v);
     if (t >= 7) return fill(tr(silent ? R.reviewSilent : R.reviewPrice), v);
     if (t === 6) return fill(tr(silent ? R.reviewSilent : R.watchPrice), v);
@@ -131,10 +146,18 @@
   }
   /** Upper market price per m²: top of the range, capped like the server's target (priceTarget_). */
   function upperPrice(mk) { return Math.min(mk.p75, mk.ref * (1 + (SET.targetMaxDev || 0.065))); }
-  function targetFor(mk) {
-    var P = M.property, t = down5k(upperPrice(mk) * P.area);
-    if (!(t <= P.price - 5000)) t = down5k(mk.ref * P.area);
-    return t <= P.price - 5000 ? n(t) + ' €' : (lang === 'es' ? 'el rango de mercado' : 'the market range');
+  /** Same rule as the server: the upper market price, or the market price, and only when at least MIN_CUT below the asking price. */
+  function targetValue(mk) {
+    var P = M.property, cut = SET.minCut || 0.03, ok = function (t) { return t <= P.price - 5000 && (P.price - t) / P.price >= cut; };
+    var t = down5k(upperPrice(mk) * P.area);
+    if (!ok(t)) t = down5k(mk.ref * P.area);
+    return ok(t) ? t : null;
+  }
+  function targetFor(mk) { var t = targetValue(mk); return t ? n(t) + ' €' : (lang === 'es' ? 'el rango de mercado' : 'the market range'); }
+  function whereFor(mk) {
+    var t = targetValue(mk), P = M.property; if (!t) return 'closer';
+    if (t / P.area <= mk.ref * 1.02) return 'inLine';
+    return P.price / P.area > mk.p75 ? 'upper' : 'closer';
   }
 
   // ---------- charts ----------
@@ -142,13 +165,13 @@
     var max = Math.max.apply(null, items.map(function (x) { return x.n; })) || 1;
     return '<div class="hbars">' + items.map(function (x) {
       return '<div class="hbar"><span>' + esc(tr(SRC[x.key] || SRC.OTHER)) + '</span><div class="track"><div class="fill" style="width:' + (100 * x.n / max).toFixed(1) + '%"></div></div>' +
-        '<span class="n"><b>' + x.n + '</b> · ' + x.pct + ' %</span></div>';
+        '<span class="n"><b>' + x.n + '</b> · ' + share(x.pct) + ' %</span></div>';
     }).join('') + '</div>';
   }
 
   function weeklyBars(weeks) {
     if (!weeks.length) return '';
-    var W = narrow ? 420 : 860, H = narrow ? 230 : 200, pl = 36, pb = 26, pt = 18, max = Math.max.apply(null, weeks.map(function (w) { return w.v; })) || 1;
+    var W = chartW(), H = narrow ? 210 : 200, pl = 36, pb = 26, pt = 26, max = Math.max.apply(null, weeks.map(function (w) { return w.v; })) || 1;
     var nice = Math.ceil(max / 50) * 50, step = (W - pl) / weeks.length, bw = Math.max(step * 0.6, 2), out = '';
     for (var g = 0; g <= 2; g++) {
       var y = pt + (H - pt - pb) * (1 - g / 2);
@@ -158,9 +181,9 @@
     weeks.forEach(function (w, i) {
       var h = (H - pt - pb) * w.v / nice, x = pl + i * step + (step - bw) / 2, y = H - pb - h;
       var tip = fill(u().weekOf, { date: date(w.w) }) + ' — ' + u().wViews + ' ' + n(w.v) + ' · ' + u().wFav + ' ' + n(w.f) + ' · ' + u().wContacts + ' ' + n(w.c);
-      out += '<rect class="b" tabindex="0" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(h, 0).toFixed(1) + '" rx="2" fill="' + NAVY + '" data-tip="' + esc(tip) + '" aria-label="' + esc(tip) + '"></rect>';
+      out += '<rect class="b" tabindex="' + (i ? -1 : 0) + '" data-bar="' + i + '" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(h, 0).toFixed(1) + '" rx="2" fill="' + NAVY + '" data-tip="' + esc(tip) + '" aria-label="' + esc(tip) + '"></rect>';
       if (w.c > 0) out += '<circle cx="' + (x + bw / 2).toFixed(1) + '" cy="' + (y - 10).toFixed(1) + '" r="4" fill="' + BRASS + '" stroke="#faf8f4" stroke-width="2" aria-hidden="true" data-tip="' + esc(tip) + '"></circle>' +
-        (w.c > 1 ? '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (y - 17).toFixed(1) + '" text-anchor="middle" aria-hidden="true" style="fill:' + BRASS + ';font-weight:600">' + w.c + '</text>' : '');
+        (w.c > 1 ? '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (y - 17).toFixed(1) + '" text-anchor="middle" aria-hidden="true" style="fill:' + BRASS_INK + ';font-weight:600">' + w.c + '</text>' : '');
     });
     out += '<text x="' + pl + '" y="' + (H - 6) + '">' + esc(date(weeks[0].w, true)) + '</text><text x="' + W + '" y="' + (H - 6) + '" text-anchor="end">' + esc(date(weeks[weeks.length - 1].w, true)) + '</text>';
     return '<div class="chartbox"><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(u().s7) + '">' + out + '</svg>' +
@@ -177,7 +200,9 @@
   function scale(dev) {
     var bar = TIERS.map(function (x) { return '<i style="background:' + x.color + '" title="' + esc(tr(x.label)) + '"></i>'; }).join('');
     return '<div class="scale"><div class="mk" style="left:' + scalePos(dev).toFixed(1) + '%">' + esc(signed(dev)) + '</div><div class="bar" aria-hidden="true">' + bar + '</div>' +
-      '<div class="ends"><span class="lo">' + esc(u().scaleLow) + '</span><span class="mid" style="left:' + (100 * 3.5 / TIERS.length).toFixed(1) + '%">' + esc(u().scaleMid) + '</span><span class="hi">' + esc(u().scaleHigh) + '</span></div></div>';
+      // Short end labels on phones, so "Below market" never runs into "In line"
+      '<div class="ends"><span class="lo"><span class="long">' + esc(u().scaleLow) + '</span><span class="short">' + esc(u().scaleLowShort) + '</span></span><span class="mid" style="left:' + (100 * 3.5 / TIERS.length).toFixed(1) + '%">' + esc(u().scaleMid) + '</span>' +
+      '<span class="hi"><span class="long">' + esc(u().scaleHigh) + '</span><span class="short">' + esc(u().scaleHighShort) + '</span></span></div></div>';
   }
 
   /** Every selected comparable on a €/m² axis, the market range, the market price, the home and the simulated price. */
@@ -186,7 +211,7 @@
     var vals = [P.price / P.area, simUnit, mk.p25, mk.p75];
     ROWS.forEach(function (r, i) { if (selected[i] && r.w > 0) vals.push(r.j); });
     var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.06 || 100; lo -= pad; hi += pad;
-    var W = narrow ? 440 : 860, H = 150, L = 20, R = 20, top = 30, bot = 112;
+    var W = chartW(), H = 150, L = 20, R = 20, top = 30, bot = 112;
     var X = function (v) { return L + (W - L - R) * (v - lo) / (hi - lo); };
     var out = '<rect x="' + X(mk.p25).toFixed(1) + '" y="' + top + '" width="' + Math.max(X(mk.p75) - X(mk.p25), 1).toFixed(1) + '" height="' + (bot - top) + '" fill="#e8edf2"></rect>' +
       '<line x1="' + X(mk.ref).toFixed(1) + '" x2="' + X(mk.ref).toFixed(1) + '" y1="' + (top - 6) + '" y2="' + bot + '" stroke="' + NAVY + '" stroke-width="1.5"></line>' +
@@ -210,10 +235,13 @@
     };
     placed.push({ x: Math.min(Math.max(X(mk.ref), L + 60), W - R - 60), y: top - 10, half: (ui.posMarket.length + 6) * 3.3 + 4 });
     out += mark(P.price / P.area, ALERT, ui.posYou + ' ' + n(P.price / P.area), false, false);
-    if (Math.abs(simPrice - P.price) >= 1000) out += mark(simUnit, BRASS, ui.posSim + ' ' + n(simUnit), true, true);
+    if (Math.abs(simPrice - P.price) >= 1000) out += mark(simUnit, BRASS_INK, ui.posSim + ' ' + n(simUnit), true, true);
     return '<div class="chartbox strip"><div class="ch">' + esc(ui.posTitle) + '</div><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(ui.posTitle) + '">' + out + '</svg>' +
       '<ul class="legend"><li><i style="background:#e8edf2;border:1px solid #c9d3dd"></i>' + esc(ui.posRange) + ' (' + n(mk.p25) + '–' + n(mk.p75) + ' €/m²)</li><li><i style="background:' + NAVY + ';border-radius:50%"></i>' + esc(ui.posHomes) + ' (' + mk.n + ')</li><li><i style="background:' + ALERT + '"></i>' + esc(ui.posYou) + '</li></ul>' +
       (ps.k !== null ? '<p class="cap">' + esc(fill(ps.k >= 10 ? ui.posLineAll : ps.k <= 0 ? ui.posLineNone : ui.posLine, { price: n(ps.unit), k: ps.k })) + '</p>' : '') + '</div>';
+  }
+  /** Map text and tap targets in screen pixels: the map is drawn 440 units wide whatever its size on screen. */
+  function mapScale() { return isNarrow() ? 440 / Math.max(Math.min(pageW() - 100, 440), 200) : 1;
   }
 
   /** Map of the comparables around the home (relative positions, no tiles: it works offline). */
@@ -225,32 +253,39 @@
     pts.forEach(function (k) { maxD = Math.max(maxD, Math.abs(ROWS[k].x), Math.abs(ROWS[k].y)); });
     var nice = [100, 250, 500, 1000, 2000, 2500, 5000, 10000], ringM = nice[0];
     for (i = 0; i < nice.length; i++) if (nice[i] <= maxD * 0.75) ringM = nice[i];
-    var sc = (C - 26) / maxD, out = '';
+    var sc = (C - 26) / maxD, out = '', ms = mapScale(), fs = 'font-size:' + (11 * ms).toFixed(1) + 'px';
     [ringM, ringM * 2].forEach(function (m, j) {
       if (m * sc > C - 10 && j) return;
       out += '<circle cx="' + C + '" cy="' + C + '" r="' + (m * sc).toFixed(1) + '" fill="none" stroke="#d9d2c6" stroke-dasharray="3 4"></circle>' +
-        '<text x="' + (C + m * sc * 0.7071 + 4).toFixed(1) + '" y="' + (C - m * sc * 0.7071 - 4).toFixed(1) + '">' + esc(km(m)) + '</text>';
+        '<text x="' + (C + m * sc * 0.7071 + 4).toFixed(1) + '" y="' + (C - m * sc * 0.7071 - 4).toFixed(1) + '" style="' + fs + '">' + esc(km(m)) + '</text>';
     });
-    out += '<text x="' + (S - 14) + '" y="22" text-anchor="middle" style="font-weight:600">N</text><path d="M' + (S - 14) + ' 28 l-5 12 h10 z" fill="' + MUTED + '"></path>';
-    pts.sort(function (a, b) { return ROWS[a].w - ROWS[b].w; }).forEach(function (k) {
+    out += '<text x="' + (S - 14) + '" y="22" text-anchor="middle" style="font-weight:600;' + fs + '">N</text><path d="M' + (S - 14) + ' 28 l-5 12 h10 z" fill="' + MUTED + '"></path>';
+    // Weight order (largest on top), but keyboard focus moves between the dots with the arrow keys: one tab stop for the map
+    var first = true;
+    pts.sort(function (a, b) { return (ROWS[a].w || 0) - (ROWS[b].w || 0); }).forEach(function (k) {
       var r = ROWS[k], on = selected[k], x = C + r.x * sc, y = C - r.y * sc;
-      var tip = n(r.p) + ' € · ' + n(r.a) + ' m² · ' + n(r.j) + ' €/m² · ' + km(r.d) + ' · ' + (r.s ? ui.active : ui.withdrawn);
-      var rr = 4 + 6 * r.w;
+      var tip = n(r.p) + ' € · ' + n(r.a) + ' m² · ' + (live ? n(r.j) + ' €/m² · ' : n(r.u) + ' €/m² · ') + km(r.d) + ' · ' + (r.s ? ui.active : ui.withdrawn);
+      var rr = live ? 4 + 6 * r.w : 6;
       out += '<circle class="vis' + (on ? '' : ' off') + '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + rr.toFixed(1) + '" fill="' + (!on ? '#e2dcd2' : r.s ? NAVY : '#fff') + '" stroke="' + (on ? NAVY : '#b9b2a6') + '" stroke-width="1.6" fill-opacity=".9"></circle>' +
-        // Invisible, larger target on top (at least 12 px of radius): easy to tap on a phone
-        '<circle class="' + (live ? 'dot' : 'pt') + '" data-i="' + k + '"' + (live ? ' tabindex="0" role="button" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(tip) + '"' : '') + ' data-tip="' + esc(tip) + '"' +
-        ' cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + Math.max(rr, 12).toFixed(1) + '" fill="transparent"></circle>';
+        // Invisible, larger target on top: at least 24 px across on screen, also on a phone
+        '<circle class="' + (live ? 'dot' : 'pt') + '" data-i="' + k + '"' + (live ? ' tabindex="' + (first ? 0 : -1) + '" role="button" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(tip) + '"' : '') + ' data-tip="' + esc(tip) + '"' +
+        ' cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + Math.max(rr, 12 * ms).toFixed(1) + '" fill="transparent"></circle>';
+      if (live) first = false;
     });
     out += '<g class="home" aria-hidden="true"><rect x="' + (C - 8) + '" y="' + (C - 8) + '" width="16" height="16" transform="rotate(45 ' + C + ' ' + C + ')" fill="' + ALERT + '" stroke="#fff" stroke-width="2"></rect>' +
-      '<text x="' + C + '" y="' + (C + 26) + '" text-anchor="middle" style="fill:' + ALERT + ';font-weight:600">' + esc(ui.posYou) + '</text></g>';
-    return '<div class="mapbox"><div><div class="ch">' + esc(ui.mapTitle) + '</div><p class="cap">' + esc(live ? ui.mapNote : ui.mapNoteView) + '</p></div>' +
+      '<text x="' + C + '" y="' + (C + 18 + 9 * ms).toFixed(1) + '" text-anchor="middle" style="fill:' + ALERT + ';font-weight:600;' + fs + '">' + esc(ui.posYou) + '</text></g>';
+    // The "select a dot" instruction is for the screen only: the PDF has nothing to select
+    var note = live ? esc(ui.mapNote) + '<span class="screen-only">' + esc(ui.mapNoteTap) + '</span>' : esc(M.price.published ? ui.mapNoteView : ui.mapNoteHeld);
+    return '<div class="mapbox"><div><div class="ch">' + esc(ui.mapTitle) + '</div><p class="cap">' + note + '</p></div>' +
       '<svg class="map" viewBox="0 0 ' + S + ' ' + S + '" role="' + (live ? 'group' : 'img') + '" aria-label="' + esc(ui.mapTitle) + '">' + out + '</svg></div>';
   }
 
   // ---------- scenarios ----------
   /**
-   * Current price, top of the market range (only when it is above the market price), market price, and a competitive
-   * price 3-7 % below the market. The simulation is added last: when it matches a row, that row is marked instead.
+   * Current price, upper market price, market price and a competitive price. The upper market price is shown only
+   * when it is clearly above the market price ("slightly above" or more) and below the asking price; the competitive
+   * price only when it is below the asking price, and always "slightly below" the market (2-7 % under it after
+   * rounding to 5,000 €). The simulation is added last: when it matches a row, that row is marked instead.
    */
   function scenarioRows(ps) {
     var P = M.property, mk = ps.mk, rows = [], marketP = round5k(mk.ref * P.area);
@@ -262,8 +297,9 @@
     add('scMarket', marketP);
     add('scCurrent', P.price, true);
     var high = down5k(upperPrice(mk) * P.area);
-    if (high > marketP + 2500) add('scHigh', high);
-    add('scQuick', down5k(Math.max(Math.min(mk.p25, mk.ref * 0.97), mk.ref * 0.93) * P.area));
+    if (high > marketP + 2500 && high < P.price - 2500 && high / P.area / mk.ref - 1 >= 0.02) add('scHigh', high);
+    var quick = competitive(mk);
+    if (quick && quick < P.price - 2500) add('scQuick', quick);
     if (Math.abs(simPrice - P.price) >= 1000) {
       var hit = null;
       for (var i = 0; i < rows.length; i++) if (Math.abs(rows[i].price - simPrice) < 2500) hit = rows[i];
@@ -271,6 +307,14 @@
     }
     rows.sort(function (a, b) { return b.price - a.price; });
     return rows;
+  }
+  /** About 3 % under the market (never above P25 + 3 %), on the 5,000 € grid, kept inside "slightly below" (−7 % to −2 %). */
+  function competitive(mk) {
+    var P = M.property, aim = Math.max(Math.min(mk.p25, mk.ref * 0.97), mk.ref * 0.935) * P.area, lo = mk.ref * 0.93 * P.area, hi = mk.ref * 0.98 * P.area;
+    var t = round5k(aim);
+    if (t < lo) t = Math.ceil(lo / 5000) * 5000;
+    if (t > hi) t = down5k(hi);
+    return t >= lo && t <= hi ? t : null;
   }
   function scenarios(ps) {
     var ui = u(), rows = scenarioRows(ps), hasTime = !!M.absorption;
@@ -286,7 +330,7 @@
     }).join('');
     return '<p class="scroll-hint">' + esc(ui.scrollHint) + '</p><div class="tbl-wrap scen"><table><thead><tr><th class="l" scope="col">' + esc(ui.cScen) + '</th><th>' + esc(ui.scPrice) + '</th><th>' + esc(ui.scVs) + '</th><th>' + esc(ui.scMore) + '</th>' +
       (hasTime ? '<th>' + esc(ui.scTime) + '</th>' : '') + '<th>' + esc(ui.scFilter) + '</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
-      (hasTime ? '<p class="hint">' + esc(ui.scNoteNoMargin) + '</p>' : '');
+      '<p class="hint note-print">' + esc(fill(ui.scNote, { cap: pct(100 * (SET.targetMaxDev || 0.065)) }) + (hasTime ? ui.scNoteTime : '')) + '</p>';
   }
   function searchLine(price) {
     var sb = searchBands(price); if (!sb) return '';
@@ -306,7 +350,7 @@
   function render() {
     var P = M.property, Pr = M.price, L = M.leads, V = M.visibility, ui = u(), h = '', words = String(M.company).split(' '), ps = priceState();
     var silent = L.daysSinceLast !== null && L.daysSinceLast >= SET.silentDay;
-    secNo = 0; secOf = {};
+    secNo = 0; secOf = {}; CAN_EDIT = canEdit();
     document.documentElement.lang = lang;
     document.title = ui.title + ' · ' + P.id + ' · ' + P.address;
 
@@ -331,7 +375,7 @@
 
     // Summary: three key points, what works, the recommendation
     var pPrice = ps ? { c: ps.tier.color, v: tr(ps.tier.label), d: fill(ui.kpDiff, { sign: sign(ps.dev), pct: pct(Math.abs(ps.dev) * 100) }) }
-                    : { c: '#9aa0a5', v: ui.kpNotAssessed, d: Pr.published ? '' : tr(Pr.reason) };
+                    : { c: '#9aa0a5', v: ui.kpNotAssessed, d: Pr.published ? '' : cap(tr(Pr.reason)) + '.' };
     var pInt = { c: silent ? ALERT : NAVY, v: L.total ? leadsWord(L.total) : ui.kpNone, d: L.total && L.daysSinceLast !== null ? fill(ui.kpLast, { ago: ago(L.daysSinceLast) }) : '' };
     var pVis = !V.published ? { c: '#9aa0a5', v: ui.kpUnpublished, d: T('visibility') }
       : { c: V.agencies <= 1 || V.rank === 1 ? '#4f6b57' : BRASS, v: V.agencies <= 1 ? ui.kpSole : fill(ui.kpPos, { rank: V.rank, n: V.agencies }), d: V.agencies <= 1 ? ui.ladderSole : fill(ui.ladderCap, { rank: V.rank, n: V.agencies }) };
@@ -340,7 +384,7 @@
     h += '<section class="summary" aria-labelledby="h-sum"><h2 id="h-sum">' + esc(ui.sumTitle) + '</h2><p>' + esc(ui.sumSub) + '</p><div class="points">' +
       point(ui.kpPrice, pPrice) + point(ui.kpInterest, pInt) + point(ui.kpVisibility, pVis) + '</div>' +
       (strengths.length ? '<div class="strengths"><b>' + esc(ui.strengthsTitle) + '</b><ul>' + strengths.map(function (s, i) { return editable('strength' + i, s, 'li'); }).join('') + '</ul></div>' : '') +
-      '<div class="advice"><b>' + esc(ui.recTitle) + '</b>' + (ps && !ps.mk.all ? '<p class="t">' + esc(recommendation(ps)) + '</p>' : editable('recommendation', T('recommendation'))) + '</div></section>';
+      '<div class="advice"><b>' + esc(ui.recTitle) + '</b>' + ((ps && !ps.mk.all) || (!ps && Pr.published && M.comparables) ? '<p class="t">' + esc(recommendation(ps)) + '</p>' : editable('recommendation', T('recommendation'))) + '</div></section>';
 
     h += sec('property', ui.s1, ui.d1, editable('intro', T('intro'), 'p', 'lead'));
 
@@ -349,7 +393,7 @@
       var lad = ''; for (var i = 1; i <= Math.min(V.agencies, 8); i++) lad += '<span class="' + (i === V.rank ? 'us' : '') + '">' + i + '</span>';
       vis = '<div class="ladder" aria-hidden="true">' + lad + '</div><div class="ladder-cap">' + esc(V.agencies <= 1 ? ui.ladderSole : fill(ui.ladderCap, { rank: V.rank, n: V.agencies })) + '</div>';
     }
-    h += sec('visibility', ui.s2, ui.d2, vis + editable('visibility', T('visibility')));
+    h += sec('visibility', ui.s2, V.published && V.agencies > 1 ? ui.d2 : ui.d2Sole, vis + editable('visibility', T('visibility')));
     h += sec('interest', ui.s3, ui.d3, (L.total ? sourceBars(L.bySource) : '') + editable('leads', T('leads')));
 
     var priceSec = secNo + 1;
@@ -358,13 +402,16 @@
           tile(ui.kDiff, esc(signed(ps.dev)), '', ps.dev > 0.12 ? 'alert' : '') + '</div>' +
         '<div class="scalebox"><div class="verdict"><span class="sw" style="background:' + ps.tier.color + '"></span>' + esc(tr(ps.tier.label)) + '</div>' + scale(ps.dev) + '</div>' +
         '<div id="strip">' + strip(ps) + '</div>' +
-        (ps.mk.all ? editable('price', T('price')) : '<p class="t">' + esc(fill(tr(ps.tier.advice), { pct: pct(Math.abs(ps.dev) * 100), target: targetFor(ps.mk) })) + '</p>') +
-        '<p class="t muted">' + esc(fill(ui.rangeLine, { lo: n(ps.mk.p25), hi: n(ps.mk.p75), conf: ui['conf_' + Pr.confidence], n: ps.mk.n })) + '</p>' +
+        (ps.mk.all ? editable('price', T('price')) : '<p class="t">' + esc(fill(tr(ps.tier.advice), { pct: pct(Math.abs(ps.dev) * 100), target: targetFor(ps.mk), where: tr(D.recs.where[whereFor(ps.mk)]) })) + '</p>') +
+        // A smaller selection than the server's can only lower the reliability: below MIN_N homes it is low and the figure indicative
+        '<p class="t muted">' + esc(ps.mk.n === 1 ? fill(ui.rangeOne, { lo: n(ps.mk.p25) }) :
+          fill(ui.rangeLine, { lo: n(ps.mk.p25), hi: n(ps.mk.p75), conf: ui['conf_' + (!ps.mk.all && ps.mk.n < MIN_N ? 'low' : Pr.confidence)], n: ps.mk.n })) +
+          (!ps.mk.all && ps.mk.n < MIN_N && ps.mk.n > 1 ? ' ' + esc(fill(ui.fewSelected, { min: MIN_N })) : '') + '</p>' +
         '<div class="sim" id="sim"></div>');
       h += sec('scenarios', ui.sScen, ui.dScen, '<div id="scen">' + scenarios(ps) + '</div>');
     } else if (Pr.published && M.comparables) {
       h += sec('price', ui.s4, ui.d4, '<div class="note empty"><p class="t">' + esc(fill(ui.recalc, { n: 0, ref: '—' })) + '</p><button type="button" data-act="all">' + esc(ui.selectAll) + '</button></div>');
-    } else h += sec('price', ui.s4, ui.d4, '<div class="note">' + editable('price', T('price')) + '</div>');
+    } else h += sec('price', ui.s4, ui.d4Held, '<div class="note">' + editable('price', T('price')) + '</div>');
 
     if (M.comparables) {
       var idx = ROWS.map(function (r, k) { return k; }).filter(function (k) { return filter === 'all' || (filter === 'active') === !!ROWS[k].s; });
@@ -375,10 +422,11 @@
       });
       var rows = idx.map(function (k) {
         var r = ROWS[k], url = safeUrl(r.l), wp = Math.round(100 * r.w);
+        // Price withheld: no adjusted price or weight columns (they would rebuild the figure the report does not stand behind)
         return '<tr class="' + (selected[k] ? '' : 'off') + '" data-row="' + k + '">' + (Pr.published ? '<td><input type="checkbox" data-i="' + k + '"' + (selected[k] ? ' checked' : '') + ' aria-label="' + esc(ui.cSel + ': ' + n(r.p) + ' €, ' + n(r.a) + ' m²') + '"></td>' : '') +
-          '<td>' + esc(km(r.d)) + '</td><td>' + n(r.a) + '</td><td>' + (r.r > 0 ? r.r : '—') + '</td><td>' + n(r.p) + '</td><td>' + n(r.u) + '</td><td><b>' + n(r.j) + '</b></td><td>' + (r.dom ? n(r.dom) : '—') + '</td>' +
+          '<td>' + esc(km(r.d)) + '</td><td>' + n(r.a) + '</td><td>' + (r.r > 0 ? r.r : '—') + '</td><td>' + n(r.p) + '</td><td>' + n(r.u) + '</td>' + (Pr.published ? '<td><b>' + n(r.j) + '</b></td>' : '') + '<td>' + (r.dom ? n(r.dom) : '—') + '</td>' +
           '<td class="l">' + esc(r.s ? ui.active : ui.withdrawn) + (url ? ' · <a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(fill(ui.openLabel, { p: n(r.p), a: n(r.a) })) + '">' + esc(ui.open) + '</a>' : '') + '</td>' +
-          '<td class="l"><span class="wbar" aria-hidden="true" style="width:' + Math.round(6 + 54 * r.w) + 'px"></span><span class="sr">' + wp + ' %</span></td></tr>';
+          (Pr.published ? '<td class="l"><span class="wbar" aria-hidden="true" style="width:' + Math.round(6 + 54 * r.w) + 'px"></span><span class="sr">' + wp + ' %</span></td>' : '') + '</tr>';
       }).join('');
       var th = function (key, label, cls) {
         var on = sortKey === key, aria = on ? (sortDir > 0 ? 'ascending' : 'descending') : 'none';
@@ -386,17 +434,21 @@
       };
       var R0 = market();
       var flt = function (k, label) { return '<button type="button" data-filter="' + k + '" aria-pressed="' + (filter === k) + '" class="' + (filter === k ? 'on' : '') + '">' + esc(label) + '</button>'; };
-      h += sec('comparables', ui.s5, ui.d5, editable('comparables', T('comparables')) + map() +
-        (Pr.published ? '<div class="recalc"><span class="msg" id="recalc" aria-live="polite">' + esc(fill(ui.recalc, { n: R0 ? R0.n : 0, ref: R0 ? n(R0.ref) : '—' })) + '</span>' +
+      var diff = R0 && !R0.all && Pr.referenceExact ? R0.ref / Pr.referenceExact - 1 : null;
+      h += sec('comparables', ui.s5, Pr.published ? ui.d5 : ui.d5Held, editable('comparables', T('comparables')) + map() +
+        (Pr.published ? '<div class="recalc"><span class="msg" id="recalc" aria-live="polite">' + esc(fill(ui.recalc, { n: R0 ? R0.n : 0, ref: R0 ? n(R0.ref) : '—' }) +
+          (diff !== null ? fill(ui.recalcDiff, { sign: sign(diff), pct: pct(Math.abs(diff) * 100), all: ROWS.filter(function (r) { return r.w > 0; }).length }) : '')) + '</span>' +
           '<button type="button" data-act="all">' + esc(ui.selectAll) + '</button><button type="button" data-act="none">' + esc(ui.selectNone) + '</button></div>' : '') +
         '<div class="filters" role="group" aria-label="' + esc(ui.fltLabel) + '">' + flt('all', ui.fltAll) + flt('active', ui.fltActive) + flt('withdrawn', ui.fltWithdrawn) + '<span class="cap">' + esc(ui.sortHint) + '</span></div>' +
-        '<p class="scroll-hint">' + esc(ui.scrollHint) + '</p><div class="tbl-wrap' + (Pr.published ? '' : ' ro') + '"><table><thead><tr>' + (Pr.published ? '<th>' + esc(ui.cSel) + '</th>' : '') + th('d', ui.cDist) + th('a', ui.cArea) + th('r', ui.cRooms) + th('p', ui.cPrice) + th('u', ui.cUnit) + th('j', ui.cAdj) + th('dom', ui.cDays) +
-          th('s', ui.cStatus, 'l') + th('w', ui.cWeight, 'l') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
-        (Pr.published ? '<p class="hint">' + esc(ui.tableHint) + '</p>' : ''));
+        '<p class="scroll-hint">' + esc(ui.scrollHint) + '</p><div class="tbl-wrap' + (Pr.published ? '' : ' ro') + '"><table><thead><tr>' + (Pr.published ? '<th>' + esc(ui.cSel) + '</th>' : '') + th('d', ui.cDist) + th('a', ui.cArea) + th('r', ui.cRooms) + th('p', ui.cPrice) + th('u', ui.cUnit) + (Pr.published ? th('j', ui.cAdj) : '') + th('dom', ui.cDays) +
+          th('s', ui.cStatus, 'l') + (Pr.published ? th('w', ui.cWeight, 'l') : '') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        (Pr.published ? '<p class="hint screen-only">' + esc(ui.tableHint) + '</p>' : ''));
       var st = M.comparables.stats, cl = M.closings, A = M.absorption;
-      h += sec('time', ui.s6, ui.d6, '<div class="grid3">' + tile(ui.t6Days, n(st.medianDays), st.medianDays === null ? '' : ui.daysUnit, '', st.medianDays === null ? '' : esc(fill(ui.t6DaysSub, { n: st.daysN || st.withdrawn }))) +
-        tile(ui.t6Disc, cl.margin === null ? '—' : pct(cl.margin) + ' %', '', '', cl.margin === null ? '' : esc(fill(ui.t6DiscSub, { n: cl.n }))) +
-        tile(ui.t6Homes, n(st.n), '', '', esc(fill(ui.t6HomesSub, { a: st.active, w: st.withdrawn }))) + '</div>' +
+      // Only the figures there are: no empty "—" tile
+      var t6 = [st.medianDays === null ? '' : tile(ui.t6Days, n(st.medianDays), ui.daysUnit, '', esc(fill(ui.t6DaysSub, { n: st.daysN || st.withdrawn }))),
+        cl.margin === null ? '' : tile(ui.t6Disc, pct(cl.margin) + ' %', '', '', esc(fill(ui.t6DiscSub, { n: cl.n }))),
+        tile(ui.t6Homes, n(st.n), '', '', esc(fill(ui.t6HomesSub, { a: st.active, w: st.withdrawn })))].filter(Boolean);
+      h += sec('time', ui.s6, ui.d6, '<div class="grid' + Math.max(t6.length, 2) + '">' + t6.join('') + '</div>' +
         (A ? '<div class="' + (A.stillGap ? 'grid3' : 'grid2') + '">' + tile(ui.abInLine, n(A.inLine.medianDays), ui.daysUnit, '', esc(fill(ui.abDaysSub, { n: A.inLine.sold }))) +
           tile(ui.abAbove, n(A.above.medianDays), ui.daysUnit, 'alert', esc(fill(ui.abDaysSub, { n: A.above.sold }))) +
           (A.stillGap ? tile(ui.abStill, A.above.stillPct + ' %', '', '', esc(fill(ui.abStillSub, { s: A.above.stillForSale, n: A.above.n }))) : '') + '</div>' + editable('absorption', T('absorption')) : '') +
@@ -413,22 +465,32 @@
     }).join('') + '</ol>');
 
     h += '<section id="faq" aria-labelledby="h-faq"><header><div class="num" aria-hidden="true">?</div><div><h2 id="h-faq">' + esc(ui.faqTitle) + '</h2><p>' + esc(ui.faqSub) + '</p></div></header>' +
-      (ps ? ui.faq : ui.faqNoPrice).map(function (q) { return '<details><summary>' + esc(q[0]) + '</summary><p>' + esc(fill(q[1], { sim: priceSec, time: M.absorption ? ui.faqTime : '' })) + '</p></details>'; }).join('') + '</section>';
+      // The simulator question is for the screen only (the PDF has no simulator)
+      (ps || (Pr.published && M.comparables) ? ui.faq : ui.faqNoPrice).map(function (q) { return '<details' + (q[2] === 'sim' ? ' class="screen-only"' : '') + '><summary>' + esc(q[0]) + '</summary><p>' + esc(fill(q[1], { sim: priceSec, time: M.absorption ? ui.faqTime : '', reason: Pr.published ? '' : tr(Pr.reason) })) + '</p></details>'; }).join('') + '</section>';
     h += '<section id="glossary" aria-labelledby="h-gl"><header><div class="num" aria-hidden="true">i</div><div><h2 id="h-gl">' + esc(ui.gTitle) + '</h2><p>' + esc(ui.gSub) + '</p></div></header><dl class="glossary">' +
-      ui.g.map(function (g) { return '<div><dt>' + esc(g[0]) + '</dt><dd>' + esc(g[1]) + '</dd></div>'; }).join('') + '</dl></section>';
+      ui.g.filter(function (g) { return g[2] !== 'price' || Pr.published; }).map(function (g) { return '<div><dt>' + esc(g[0]) + '</dt><dd>' + esc(g[1]) + '</dd></div>'; }).join('') + '</dl></section>';
     h += '<footer><span>' + esc(fill(ui.footer, { team: tr(M.team), company: M.company, date: date(M.generatedOn) })) + '</span><span class="wm">' + esc(M.company) + '</span></footer>';
 
     var app = document.getElementById('app'), focus = focusKey();
-    app.innerHTML = typo(h);
+    app.innerHTML = nb(typo(h));
     if (document.body.classList.contains('editing')) setEditable(true);
     updateSim();
+    scrollHints();
     restoreFocus(focus);
+  }
+  /** "Swipe sideways" only above a table that really scrolls sideways. */
+  function scrollHints() {
+    Array.prototype.forEach.call(document.querySelectorAll('.scroll-hint'), function (p) {
+      var t = p.nextElementSibling; if (!t) return;
+      p.className = 'scroll-hint' + (t.scrollWidth > t.clientWidth + 1 ? ' on' : '');
+    });
   }
 
   // Keep keyboard focus on the same control after a re-render
   function focusKey() {
     var a = document.activeElement; if (!a || a === document.body) return null;
     if (a.getAttribute('data-i') !== null) return '[data-i="' + a.getAttribute('data-i') + '"]' + (a.tagName.toLowerCase() === 'input' ? 'input' : '.dot');
+    if (a.getAttribute('data-bar') !== null) return '[data-bar="' + a.getAttribute('data-bar') + '"]';
     var keys = ['data-act', 'data-sort', 'data-filter', 'data-lang'];
     for (var i = 0; i < keys.length; i++) if (a.getAttribute(keys[i]) !== null) return '[' + keys[i] + '="' + a.getAttribute(keys[i]) + '"]';
     return a.id ? '#' + a.id : null;
@@ -448,22 +510,23 @@
     var lo = Math.min(Math.round(P.price * 0.7 / 5000) * 5000, down5k(ps.mk.p25 * P.area * 0.95)), hi = Math.round(P.price * 1.15 / 5000) * 5000;
     if (!box.firstChild) box.innerHTML = '<div class="h">' + esc(ui.simTitle) + '</div><div class="help">' + esc(ui.simHelp) + '</div>' +
       '<input type="range" id="simr" min="' + lo + '" max="' + hi + '" step="5000" value="' + simPrice + '" aria-label="' + esc(ui.simPrice) + '"><div class="out" id="simo"></div><p class="cap" id="sims"></p>';
-    var r = document.getElementById('simr'); r.setAttribute('aria-valuetext', n(simPrice) + ' €, ' + signed(pos.dev) + ', ' + tr(pos.tier.label));
-    document.getElementById('simo').innerHTML = typo(tile(ui.simPrice, n(simPrice), '€') + tile(ui.kDiff, esc(signed(pos.dev))) +
+    var r = document.getElementById('simr'); r.setAttribute('aria-valuetext', typo(n(simPrice) + ' €, ' + signed(pos.dev) + ', ' + tr(pos.tier.label)));
+    document.getElementById('simo').innerHTML = nb(typo(tile(ui.simPrice, n(simPrice), '€') + tile(ui.kDiff, esc(signed(pos.dev))) +
       tile(ui.simPosition, '<span class="sw" style="background:' + pos.tier.color + '"></span><span class="lbl">' + esc(tr(pos.tier.label)) + '</span>') +
       tile(ui.simMore, esc(moreThan(pos.k))) +
-      (t !== null ? tile(ui.simTime, n(t), ui.daysUnit) : '') + (sb ? tile(ui.simFilter, n(sb.band), '€') : ''));
-    document.getElementById('sims').textContent = typo(searchLine(simPrice));
+      (t !== null ? tile(ui.simTime, n(t), ui.daysUnit) : '') + (sb ? tile(ui.simFilter, n(sb.band), '€') : '')));
+    document.getElementById('sims').textContent = nb(typo(searchLine(simPrice)));
   }
   function updateSimViews() {
     updateSim();
     var ps = priceState(); if (!ps) return;
-    var s = document.getElementById('strip'); if (s) s.innerHTML = typo(strip(ps));
-    var sc = document.getElementById('scen'); if (sc) sc.innerHTML = typo(scenarios(ps));
+    var s = document.getElementById('strip'); if (s) s.innerHTML = nb(typo(strip(ps)));
+    var sc = document.getElementById('scen'); if (sc) sc.innerHTML = nb(typo(scenarios(ps)));
   }
 
   // ---------- edit mode (cosmetic: edits live in this browser only, as plain text) ----------
-  function hasEdits() { try { return Object.keys(localStorage).some(function (k) { return k.indexOf(LS + 'edit:') === 0; }); } catch (e) { return false; } }
+  /** Edits in the language on screen (an edit in Spanish does not mark the English copy as edited). */
+  function hasEdits() { try { return Object.keys(localStorage).some(function (k) { return k.indexOf(LS + 'edit:' + lang + ':') === 0; }); } catch (e) { return false; } }
   function setEditable(on) {
     Array.prototype.forEach.call(document.querySelectorAll('[data-k]'), function (p) {
       try { p.contentEditable = on ? 'plaintext-only' : 'false'; } catch (e) { p.contentEditable = on ? 'true' : 'false'; }
@@ -481,24 +544,39 @@
     tip.style.left = Math.max(8, Math.min(x + 12, W - w - 8)) + 'px';
     tip.style.top = Math.max(8, y + 14 + hgt > H - 8 ? y - hgt - 10 : y + 14) + 'px';
   }
-  window.addEventListener('scroll', function () { tip.style.opacity = 0; }, { passive: true });
-  // Phones: the charts use a narrower drawing so their labels stay readable; re-draw when the width class changes
+  // Scrolling hides the tip, except the scroll that focusing an element causes
+  window.addEventListener('scroll', function () { if (Date.now() - focusAt > 400) tip.style.opacity = 0; }, { passive: true });
+  // Phones: the charts are drawn at their real width; re-draw when it changes (not on a height-only resize, as when the address bar hides)
   var resizeT = null;
-  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (isNarrow() !== narrow) { narrow = isNarrow(); render(); } }, 150); });
+  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (isNarrow() !== narrow || Math.abs(chartW() - drawnW) > 30) { narrow = isNarrow(); drawnW = chartW(); render(); } }, 150); });
+  // "#edit" added to the address of an open report shows the Edit button without a reload
+  window.addEventListener('hashchange', function () { if (canEdit() !== CAN_EDIT) render(); });
   document.addEventListener('mousemove', function (e) {
     var t = e.target.closest && e.target.closest('[data-tip]');
     if (!t) { tip.style.opacity = 0; return; }
     showTip(t.getAttribute('data-tip'), e.clientX, e.clientY);
   });
   document.addEventListener('focusin', function (e) {
+    focusAt = Date.now();
     var t = e.target.closest && e.target.closest('[data-tip]'); if (!t) { tip.style.opacity = 0; return; }
     var b = t.getBoundingClientRect(); showTip(t.getAttribute('data-tip'), b.left + b.width / 2, b.bottom);
   });
   document.addEventListener('focusout', function () { tip.style.opacity = 0; });
-  function toggle(i) { selected[i] = !selected[i]; render(); }
+  function toggle(i) { selected[i] = !selected[i]; armed = null; render(); }
+  // Touch: the first tap on a dot shows its details, the second one includes or excludes it (a mouse has hover for the details)
+  document.addEventListener('pointerdown', function (e) { lastPointer = e.pointerType || 'mouse'; }, true);
   document.addEventListener('click', function (e) {
     var dot = e.target.closest && e.target.closest('circle.dot');
-    if (dot) { toggle(+dot.getAttribute('data-i')); return; }
+    if (dot) {
+      var di = +dot.getAttribute('data-i');
+      if (lastPointer === 'touch' && armed !== di) {
+        armed = di; var b = dot.getBoundingClientRect();
+        showTip(dot.getAttribute('data-tip') + ' — ' + (selected[di] ? u().mapExclude : u().mapInclude), b.left + b.width / 2, b.bottom);
+        return;
+      }
+      toggle(di); return;
+    }
+    armed = null;
     var b = e.target.closest && e.target.closest('button'); if (!b) return;
     if (b.dataset.lang) { lang = b.dataset.lang; store('lang', lang); var s = document.getElementById('sim'); if (s) s.innerHTML = ''; render(); return; }
     if (b.dataset.sort) { var k = b.dataset.sort; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = (k === 'w' || k === 'dom') ? -1 : 1; } render(); return; }
@@ -518,13 +596,28 @@
   });
   document.addEventListener('keydown', function (e) {
     var dot = e.target.closest && e.target.closest('circle.dot');
-    if (dot && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(+dot.getAttribute('data-i')); }
+    if (dot && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(+dot.getAttribute('data-i')); return; }
+    // One tab stop per chart: the arrow keys move between its bars or dots
+    var item = dot || (e.target.closest && e.target.closest('rect.b'));
+    if (item && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
+      var all = Array.prototype.slice.call(item.parentNode.querySelectorAll(dot ? 'circle.dot' : 'rect.b')), k = all.indexOf(item);
+      var next = all[Math.min(Math.max(k + (/Left|Up/.test(e.key) ? -1 : 1), 0), all.length - 1)];
+      if (next && next !== item) { e.preventDefault(); item.setAttribute('tabindex', '-1'); next.setAttribute('tabindex', '0'); next.focus(); }
+    }
   });
   document.addEventListener('change', function (e) {
     if (e.target.matches('input[type=checkbox][data-i]')) { selected[+e.target.dataset.i] = e.target.checked; render(); }
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'simr') { simPrice = +e.target.value; updateSimViews(); } });
   // Printing: every answer of the FAQ open, no edit outlines
-  window.addEventListener('beforeprint', function () { Array.prototype.forEach.call(document.querySelectorAll('details'), function (d) { d.setAttribute('open', ''); }); });
+  var openBefore = [];
+  window.addEventListener('beforeprint', function () {
+    openBefore = Array.prototype.map.call(document.querySelectorAll('details'), function (d) { return d.open; });
+    Array.prototype.forEach.call(document.querySelectorAll('details'), function (d) { d.setAttribute('open', ''); });
+  });
+  // After printing, the FAQ goes back to how the reader left it
+  window.addEventListener('afterprint', function () {
+    Array.prototype.forEach.call(document.querySelectorAll('details'), function (d, i) { if (openBefore[i] === false) d.removeAttribute('open'); });
+  });
   render();
 })();
