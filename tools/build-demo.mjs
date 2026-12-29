@@ -32,8 +32,9 @@ for (const f of files) writeFileSync(join(OUT, 'reports', f.name), f.content);
 const idx = ctx.indexData_(ctx.loadDailyData_());
 const reports = outbox.map((r, i) => {
   const m = ctx.buildReportModel_(r.property_id, idx, { lang: r.lang });
-  const tier = m.price.published ? ctx.PRICE_TIERS[m.price.tier - 1].label.en : 'Price withheld (low reliability)';
-  const dev = m.price.published ? ctx.signOf_(m.price.deviation) + Math.abs(100 * m.price.deviation).toFixed(1) + '% vs market' : 'not enough comparable homes';
+  // A withheld price shows the report's own reason (the same one the report and the e-mail give)
+  const tier = m.price.published ? ctx.PRICE_TIERS[m.price.tier - 1].label.en : 'No automatic price analysis';
+  const dev = m.price.published ? ctx.signOf_(m.price.deviation) + Math.abs(100 * m.price.deviation).toFixed(1) + '% vs market' : ctx.capital_(ctx.tr_(m.price.reason, 'en'));
   return { ...r, i, m, tier, dev, color: m.price.published ? ctx.PRICE_TIERS[m.price.tier - 1].color : '#9aa0a5',
     rec: m.texts.en.recommendation, why: r.kind === 'sweep' ? `Sent automatically: ${m.leads.daysSinceLast} days without enquiries` : 'Requested by the agent through the form' };
 });
@@ -69,8 +70,9 @@ const html = `<!DOCTYPE html>
 <meta name="description" content="Interactive demo of an automated market-report system for a real-estate agency: open a sample owner report, the e-mails agents receive and the daily run that produces them. Fictitious data.">
 <meta property="og:type" content="website"><meta property="og:title" content="Automated market reports for a real-estate agency · Demo">
 <meta property="og:description" content="Owner-ready market reports produced every morning from the agency's own data: price against similar homes, buyer interest, visibility and next steps. Fictitious data.">
-<meta property="og:url" content="https://lsaju.github.io/Auto-Property-Reports/demo/"><meta property="og:image" content="https://lsaju.github.io/Auto-Property-Reports/assets/screenshots/02-report-overview.png">
-<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://lsaju.github.io/Auto-Property-Reports/assets/screenshots/02-report-overview.png">
+<meta property="og:url" content="https://lsaju.github.io/Auto-Property-Reports/demo/"><meta property="og:image" content="https://lsaju.github.io/Auto-Property-Reports/assets/og-image.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="First page of a sample market report: price against similar homes, enquiries and next steps">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://lsaju.github.io/Auto-Property-Reports/assets/og-image.png"><meta name="twitter:image:alt" content="First page of a sample market report: price against similar homes, enquiries and next steps">
 <style>
 :root{--ink:#1b232a;--navy:#17324a;--navy-soft:#e8edf2;--brass:#a07a45;--brass-soft:#e9dcc6;--brass-bg:#f7f1e7;--paper:#f3f0ea;--tile:#faf8f4;--muted:#5f676e;--faint:#6b7177;--brass-ink:#7f5f33;--line:#e2dcd2;--line-soft:#eee9e1;--r:6px;
   --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;--sans:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif}
@@ -112,7 +114,7 @@ a.card:hover{border-color:var(--brass);box-shadow:0 6px 18px rgba(27,35,42,.07)}
 .rep{background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column}
 .rep .head{background:var(--navy);color:#fff;padding:16px 20px}
 .rep .head .id{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--brass-soft)}
-.rep .head .addr{font-family:var(--serif);font-size:19px;margin-top:2px}
+.rep .head .addr{font-family:var(--serif);font-size:19px;font-weight:400;margin:2px 0 0;line-height:1.3}
 .rep .head .loc{font-size:12.5px;color:rgba(255,255,255,.7)}
 .rep .body{padding:16px 20px;flex:1}
 .rep .tier{display:flex;align-items:center;gap:9px;font-family:var(--serif);font-size:18px}
@@ -121,7 +123,7 @@ a.card:hover{border-color:var(--brass);box-shadow:0 6px 18px rgba(27,35,42,.07)}
 .rep .why{font-size:12.5px;color:var(--muted);border-top:1px solid var(--line-soft);padding-top:10px}
 .rep .rec{font-size:13.5px;margin:0 0 10px}
 .rep .foot{display:flex;gap:8px;padding:0 20px 18px}
-.btn{display:inline-block;text-decoration:none;font-size:12px;letter-spacing:.08em;text-transform:uppercase;padding:8px 14px;border-radius:3px;border:1px solid var(--navy);color:var(--navy);background:#fff;cursor:pointer;font-family:inherit}
+.btn{display:inline-block;white-space:nowrap;text-decoration:none;font-size:12px;letter-spacing:.08em;text-transform:uppercase;padding:8px 14px;border-radius:3px;border:1px solid var(--navy);color:var(--navy);background:#fff;cursor:pointer;font-family:inherit}
 .btn.primary{background:var(--navy);color:#fff}
 .btn:hover{opacity:.88}
 .panel{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:24px 28px}
@@ -136,6 +138,7 @@ a.card:hover{border-color:var(--brass);box-shadow:0 6px 18px rgba(27,35,42,.07)}
 .hdrs{background:#fff;border-bottom:1px solid var(--line);font-size:12.5px;padding:12px 20px;line-height:1.8;color:var(--muted)}
 .hdrs b{color:var(--ink);font-weight:600;display:inline-block;width:92px}
 iframe{width:100%;height:720px;border:0;display:block}
+@media(max-width:600px){.hero{padding:24px 20px;gap:24px}}
 .flow{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}
 .flow div{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:16px}
 .flow .n{width:26px;height:26px;border-radius:50%;background:var(--brass-bg);border:1px solid var(--brass-soft);color:var(--brass-ink);font-family:var(--serif);display:flex;align-items:center;justify-content:center;font-size:13px}
@@ -185,7 +188,7 @@ footer{max-width:1160px;margin:0 auto;padding:0 28px 40px;display:flex;justify-c
 <h2 id="start">Start here</h2><p class="sub">Three things to look at, in order. Each takes about a minute.</p>
 <div class="start">
   <a class="card" href="reports/${esc(featured.file_name)}" target="_blank"><div class="step">1</div><h3>Read a report as the owner sees it</h3>
-    <p>A flat priced well above the market. Start with “At a glance”, then section 5, “What would happen at other prices?”. Move the price simulator, and click a home on the map to leave it out and see the market price recalculate. Agents can adjust the wording first: add <code>#edit</code> to the address (demo key: <code>change-me</code>).</p><span class="go">Open sample report →</span><span class="who">Best for everyone</span></a>
+    <p>A flat priced clearly above the market. Start with “At a glance”, then section 5, “What would happen at other prices?”. Move the price simulator, and click a home on the map to leave it out and see the market price recalculate. Agents can adjust the wording first: add <code>#edit</code> to the address (demo key: <code>change-me</code>).</p><span class="go">Open sample report →</span><span class="who">Best for everyone</span></a>
   <a class="card" href="#emails"><div class="step">2</div><h3>See the e-mail the agent receives</h3>
     <p>Each report arrives by e-mail with the key figures and the report attached. Some are requested by agents; others are sent automatically when a listing stalls.</p><span class="go">View e-mails ↓</span><span class="who">Best for business readers</span></a>
   <a class="card" href="#run"><div class="step">3</div><h3>See how the daily run works</h3>
@@ -193,13 +196,13 @@ footer{max-width:1160px;margin:0 auto;padding:0 28px 40px;display:flex;justify-c
 </div>
 
 <h2 id="reports">All reports from this run</h2><p class="sub">Today ${reports.length} of the ${idx.raw.properties.length} properties in the portfolio got a report: ${run.form_jobs ?? 0} requested by agents and ${run.sweep_jobs ?? 0} sent automatically because the listing had stalled. Open any of them; they also work offline and print to PDF.</p>
-<div class="gallery">${reports.map(r => `<article class="rep"><div class="head"><div class="id">${esc(r.property_id)} · ${esc(r.lang.toUpperCase())}</div><div class="addr">${esc(r.m.property.address)}</div><div class="loc">${esc(r.m.property.district)}, ${esc(r.m.property.town)} · ${esc(r.m.property.area)} m²</div></div>
+<div class="gallery">${reports.map(r => `<article class="rep"><div class="head"><div class="id">${esc(r.property_id)} · ${esc(r.lang.toUpperCase())}</div><h3 class="addr">${esc(r.m.property.address)}</h3><div class="loc">${esc(r.m.property.district)}, ${esc(r.m.property.town)} · ${esc(r.m.property.area)} m²</div></div>
 <div class="body"><div class="tier"><i style="background:${r.color}"></i>${esc(r.tier)}</div><div class="dev">${esc(r.dev)}</div><p class="rec">${esc(r.rec)}</p><div class="why">${esc(r.why)}</div></div>
-<div class="foot"><a class="btn primary" href="reports/${esc(r.file_name)}" target="_blank">Open report</a><button class="btn" data-mail="${r.i}">See e-mail</button></div></article>`).join('')}</div>
+<div class="foot"><a class="btn primary" href="reports/${esc(r.file_name)}" target="_blank" aria-label="Open report ${esc(r.property_id)} (${esc(r.lang.toUpperCase())}, opens in a new tab)">Open report</a><button class="btn" data-mail="${r.i}" aria-label="See the e-mail for ${esc(r.property_id)}">See e-mail</button></div></article>`).join('')}</div>
 
 <h2 id="emails">E-mails sent to agents</h2><p class="sub">One e-mail per report, written by Apps Script into an outbox and sent by n8n through Gmail. Select one to preview it.</p>
 <div class="mailbox"><div class="list" role="group" aria-label="E-mails">${outbox.map((r, i) => `<button data-i="${i}" class="${i ? '' : 'on'}"${i ? '' : ' aria-current="true"'}><div class="k">${r.kind === 'sweep' ? 'Automatic · no enquiries' : 'Requested by agent'} · ${esc(r.lang.toUpperCase())}</div><div class="s">${esc(r.subject)}</div><div class="t">To ${esc(r.to)}</div></button>`).join('')}</div>
-<div class="viewer"><div class="hdrs" id="hdr"></div><iframe id="mail" title="E-mail preview" sandbox></iframe></div></div>
+<div class="viewer"><div class="hdrs" id="hdr"></div><iframe id="mail" title="E-mail preview" sandbox="allow-same-origin"></iframe></div></div>
 
 <h2 id="run">The daily run</h2><p class="sub">What happens every morning between 9 and 10 (office time), and what it leaves behind.</p>
 <div class="flow">
@@ -221,7 +224,7 @@ ${table(after.map((r, i) => ({ ...r, Status: badge(before[i].Status) + (before[i
   ['Timestamp', 'Agent email', 'Property ID', 'Language', 'Reason', 'Status'], { Status: v => v })}
 <h3 class="mini">Outbox</h3><p class="mini">The sheet the mailer reads. Status changes to SENT once delivered.</p>
 ${table(outbox, ['kind', 'property_id', 'lang', 'to', 'cc', 'subject', 'price_published', 'status'], { status: badge })}
-<h3 class="mini">Run log</h3><p class="mini">One row per daily run, in office time, including the warehouse data processed and its cost. The demo reads sample data, so it processes 0 bytes; a real portfolio of a few hundred listings processes a few GB a day, well under a cent at on-demand prices.</p>
+<h3 class="mini">Run log</h3><p class="mini">One row per daily run, in office time, including the warehouse data processed and its cost. The demo reads sample data, so it processes 0 bytes, and it runs in a few seconds, so “started” and “finished” are almost the same. A real portfolio of a few hundred listings processes 2–3 GB a day: about 1–2 cents at on-demand prices, and $0 while the month stays inside BigQuery’s free 1 TB.</p>
 ${table(runLog, Object.keys(run), {}, ['form_jobs', 'sweep_jobs', 'reports', 'errors', 'price_not_published', 'batches', 'bq_bytes', 'bq_cost_usd']).replace('<div class="tbl">', '<div class="tbl log">')}
 <h3 class="mini">Execution log</h3><p class="mini">What Apps Script writes to its log during the run.</p>
 <pre>${esc(LOG.join('\n'))}</pre>
@@ -233,13 +236,18 @@ ${table(runLog, Object.keys(run), {}, ['form_jobs', 'sweep_jobs', 'reports', 'er
 <script>
 const MAILS = ${JSON.stringify(outbox.map(r => ({ html: r.body_html, to: r.to, cc: r.cc, subject: r.subject, file: r.file_name }))).replace(/</g, '\\u003c')};
 const e = s => String(s || '—').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function show(i){const m=MAILS[i];document.getElementById('mail').srcdoc='<body style="margin:0">'+m.html+'</body>';
+// The preview grows to the e-mail's height (the frame runs no scripts: same origin only lets this page measure it)
+const fr=document.getElementById('mail');
+fr.addEventListener('load',()=>{try{const d=fr.contentDocument;if(d&&d.body)fr.style.height=Math.max(400,d.documentElement.scrollHeight)+'px';}catch(x){}});
+function show(i){const m=MAILS[i];fr.srcdoc='<body style="margin:0">'+m.html+'</body>';
   document.getElementById('hdr').innerHTML='<div><b>To</b>'+e(m.to)+'</div><div><b>Cc</b>'+e(m.cc)+'</div><div><b>Subject</b>'+e(m.subject)+'</div><div><b>Attachment</b>'+e(m.file)+'</div>';
   document.querySelectorAll('.list button').forEach(b=>{const on=+b.dataset.i===i;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');});}
 document.querySelector('.list').addEventListener('click',ev=>{const b=ev.target.closest('button');if(b)show(+b.dataset.i);});
 const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
-document.querySelectorAll('[data-mail]').forEach(b=>b.addEventListener('click',()=>{const i=+b.dataset.mail;show(i);document.getElementById('emails').scrollIntoView({behavior:still?'auto':'smooth'});
-  const sel=document.querySelector('.list button[data-i="'+i+'"]');if(sel){sel.focus({preventScroll:true});sel.scrollIntoView({block:'nearest'});}}));
+// On a phone the list sits above the preview: go straight to the e-mail itself
+document.querySelectorAll('[data-mail]').forEach(b=>b.addEventListener('click',()=>{const i=+b.dataset.mail,narrow=matchMedia('(max-width:900px)').matches;show(i);
+  const sel=document.querySelector('.list button[data-i="'+i+'"]');if(sel){sel.focus({preventScroll:true});if(!narrow)sel.scrollIntoView({block:'nearest'});}
+  document.getElementById(narrow?'hdr':'emails').scrollIntoView({behavior:still?'auto':'smooth'});}));
 show(0);
 </script></body></html>`;
 // Content-Security-Policy: only the page's own inline script (by hash) may run; nothing is loaded from elsewhere

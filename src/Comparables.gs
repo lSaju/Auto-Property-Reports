@@ -58,6 +58,13 @@ var NO_ANALYSIS_REASONS = {
 // 1. Market feed -> engine records, with duplicates merged
 // ---------------------------------------------------------------------------
 
+/** Link of an active listing: the main portal's page (LISTING_URL_PATTERN) when it is live there, else the feed's URL. */
+function listingUrl_(r, portalActive) {
+  var pattern = String(getConfig_().LISTING_URL_PATTERN || '');
+  if (r.portal_ad_id && portalActive && pattern.indexOf('{id}') >= 0) return safeUrl_(pattern.replace('{id}', encodeURIComponent(r.portal_ad_id)));
+  return safeUrl_(r.listing_url);
+}
+
 /** Rows from the market feed (one per listing) -> one record per home. */
 function marketToComparables_(rows) {
   if (!rows || !rows.length) return [];
@@ -69,7 +76,7 @@ function marketToComparables_(rows) {
     return {
       id: String(r.market_id), forSubject: String(r.subject_id),
       portalAdId: isBlank_(r.portal_ad_id) ? '' : String(r.portal_ad_id),
-      url: active ? (r.portal_ad_id && portalActive ? 'https://portal.example/listing/' + encodeURIComponent(r.portal_ad_id) : safeUrl_(r.listing_url)) : '',
+      url: active ? listingUrl_(r, portalActive) : '',
       type: r.type, subtype: r.subtype || '', condition: r.condition || '',
       area: area, price: num_(r.price), unitPrice: num_(r.price_per_sqm),
       lat: num_(r.lat), lon: num_(r.lon), rooms: num_(r.bedrooms), baths: num_(r.bathrooms),

@@ -10,10 +10,29 @@ var LOW_CONFIDENCE_REASONS = {
   low: { en: 'the comparable homes are too few, too far or too different', es: 'las viviendas comparables son pocas, están lejos o son muy distintas' }
 };
 
-/** Whole percentages, plainly rounded: equal counts always show the same share (1 of 3 is 33 %, never 34 %). */
+/**
+ * Shares that add up to 100 and keep equal counts equal: whole percentages when plain rounding already adds up
+ * (1 of 3 is 33 %, never 34 %, and 3 × 33 is accepted as the only honest whole split), otherwise one decimal
+ * (2, 1, 0.5, 0.5 of 4 -> 50, 25, 12.5, 12.5).
+ */
 function roundedShares_(counts) {
   var tot = sum_(counts); if (!tot) return counts.map(function () { return 0; });
-  return counts.map(function (c) { return Math.round(100 * c / tot); });
+  var whole = counts.map(function (c) { return Math.round(100 * c / tot); }), s = sum_(whole);
+  var allEqual = counts.every(function (c) { return c === counts[0]; });
+  if (s === 100 || allEqual) return whole;
+  var one = counts.map(function (c) { return Math.round(1000 * c / tot) / 10; });
+  return Math.abs(sum_(one) - 100) < 0.05 ? one : whole;
+}
+
+/** 12 -> '12', 12.5 -> '12.5' / '12,5'. */
+function fmtShare_(x, lang) { return x === Math.round(x) ? String(x) : fmtPct_(x, lang, 1); }
+
+/** Where the proposed price lands: 'inLine' (at the market price), 'upper' (from above the range into its upper part) or 'closer'. */
+function targetWhere_(Pr, area) {
+  if (!Pr.target) return 'closer';
+  var tu = Pr.target / area;
+  if (tu <= Pr.referenceExact * 1.02) return 'inLine';
+  return Pr.unitExact > Pr.p75 ? 'upper' : 'closer';
 }
 
 /** English typography: 12% and €310,000 / €3,250/m² (Spanish keeps 12 % and 310.000 €). */
@@ -83,13 +102,14 @@ function buildReportModel_(propertyId, idx, opts) {
   var cands = marketToComparables_(candidatesFor_(p, idx.raw.market));
   // Without an asking price there is nothing to compare: never publish a verdict on NaN or 0
   var a = subject.price > 0 && subject.area > 0 ? analyseProperty_(subject, cands) : { ok: false, reason: 'no_price' };
-  // Very large homes are priced by total budget: that is the honest reason, whatever else went wrong
+  // Very large homes are priced by total budget: that is the honest reason, whatever else went wrong.
+  // One reason per report: every text that explains the missing analysis (summary, section 4, recommendation, next step, FAQ, e-mail) uses it.
   var large = subject.area > ENGINE.AREA_LIMIT_PUBLISH && subject.price > 0;
   m.price = { published: false };
-  if (!a.ok) m.price.reason = large ? LOW_CONFIDENCE_REASONS.large : NO_ANALYSIS_REASONS[a.reason] || NO_ANALYSIS_REASONS.no_reference;
+  if (!a.ok) { m.price.reasonKey = large ? 'large' : NO_ANALYSIS_REASONS[a.reason] ? a.reason : 'no_reference'; m.price.reason = large ? LOW_CONFIDENCE_REASONS.large : NO_ANALYSIS_REASONS[m.price.reasonKey]; }
   else if (!a.confidence.publish) {
     // Withheld: no figure that the analysis does not stand behind leaves the server (no market price, range, deviation or target)
-    m.price = { published: false, reason: large ? LOW_CONFIDENCE_REASONS.large : LOW_CONFIDENCE_REASONS.low, confidence: a.confidence.level };
+    m.price = { published: false, reasonKey: large ? 'large' : 'low', reason: large ? LOW_CONFIDENCE_REASONS.large : LOW_CONFIDENCE_REASONS.low, confidence: a.confidence.level };
   } else {
     var ref = a.reference, refExact = round_(ref.m2Median, 2), unitExact = round_(subject.unitPrice, 2);
     // The tier follows the deviation as shown (rounded), so a "+2.0 %" is never labelled "in line"
@@ -103,6 +123,7 @@ function buildReportModel_(propertyId, idx, opts) {
       deviation: dev, tier: t.index, tierKey: t.tier.key, color: t.tier.color,
       confidence: a.confidence.level
     };
+    m.price.where = targetWhere_(m.price, subject.area);
   }
   if (a.ok) {
     var rows = a.sample.filter(function (s) { return s.weight > 0; })
@@ -111,14 +132,18 @@ function buildReportModel_(propertyId, idx, opts) {
     var kmLat = 111320, kmLon = 111320 * Math.cos(subject.lat * Math.PI / 180);
     m.comparables = {
       stats: comparableStats_(a.sample),
-      radiusM: Math.max.apply(null, rows.map(function (r) { return r.dist; })),
+      radiusM: roundTo_(Math.max.apply(null, rows.map(function (r) { return r.dist; })), 2),
       rows: rows.map(function (r) {
-        // Position relative to the property, in metres east (x) and north (y): 10 m for homes for sale (public listings),
-        // 100 m for withdrawn ones (no longer advertised: an approximate position is enough for the map)
+        // Position relative to the property, in metres east (x) and north (y), and distance: to 10 m for homes for sale
+        // (public listings), to 100 m for withdrawn ones (no longer advertised: an approximate position is enough)
         var hasXY = isNum_(r.lat) && isNum_(r.lon) && isNum_(subject.lat) && isNum_(subject.lon), g = r.active ? 1 : 2;
-        return { d: Math.round(r.dist), a: r.area, r: r.rooms, p: r.price, u: Math.round(r.unitPrice), j: Math.round(r.adjustedUnitPrice),
-                 w: round_(r.weight / maxW, 3), s: r.active ? 1 : 0, l: r.url || '', dom: isNum_(r.daysOnMarket) ? r.daysOnMarket : null,
+        var row = { d: Math.max(roundTo_(r.dist, g), r.active ? 10 : 100), a: r.area, r: r.rooms, p: r.price, u: Math.round(r.unitPrice),
+                 // Adjusted €/m² to one decimal: the page sorts ties exactly as the server does, so its recalculation matches
+                 j: round_(r.adjustedUnitPrice, 1), w: round_(r.weight / maxW, 3), s: r.active ? 1 : 0, l: r.url || '', dom: isNum_(r.daysOnMarket) ? r.daysOnMarket : null,
                  x: hasXY ? roundTo_((r.lon - subject.lon) * kmLon, g) : null, y: hasXY ? roundTo_((r.lat - subject.lat) * kmLat, g) : null };
+        // Price withheld: no adjusted price or weight, or the withheld market price could be rebuilt from the page
+        if (!m.price.published) { row.j = null; row.w = null; }
+        return row;
       })
     };
     if (m.price.published) m.absorption = absorption_(subject, a);
@@ -144,7 +169,8 @@ function buildReportModel_(propertyId, idx, opts) {
 
   // Settings the page needs to agree with the server
   m.settings = { silentDay: c.SWEEP_FIRST_DAY, searchSteps: c.SEARCH_PRICE_STEPS, reviewDays: c.NEXT_REVIEW_DAYS,
-                 absorptionAbove: ENGINE_OWNER.ABOVE_MARKET, targetMaxDev: ENGINE_OWNER.TARGET_MAX_DEV };
+                 absorptionAbove: ENGINE_OWNER.ABOVE_MARKET, targetMaxDev: ENGINE_OWNER.TARGET_MAX_DEV,
+                 minComparables: ENGINE.MIN_COMPARABLES, minCut: ENGINE_OWNER.MIN_CUT };
   m.nextReview = isoDate_(today + c.NEXT_REVIEW_DAYS * DAY_MS);
   m.strengths = strengths_(m);
   m.plan = actionPlan_(m);
@@ -162,9 +188,11 @@ function buildReportModel_(propertyId, idx, opts) {
  */
 function priceTarget_(price, p75Total, medianTotal) {
   var down = function (x) { return Math.floor(x / 5000) * 5000; };
+  // A proposal worth a conversation: at least MIN_CUT below the asking price (a 1 % "review" is not a review)
+  var ok = function (t) { return t <= price - 5000 && (price - t) / price >= ENGINE_OWNER.MIN_CUT; };
   var t = down(p75Total);
-  if (!(t <= price - 5000)) t = down(medianTotal);
-  return t <= price - 5000 ? t : null;
+  if (!ok(t)) t = down(medianTotal);
+  return ok(t) ? t : null;
 }
 
 /** Thresholds of the owner-facing evidence. */
@@ -172,7 +200,8 @@ var ENGINE_OWNER = {
   IN_LINE: 0.05,          // a comparable asking up to +5 % over the market price counts as "priced in line"
   ABOVE_MARKET: 0.10,     // more than +10 % counts as "priced above the market"
   MIN_SOLD: 8,            // fewer withdrawn homes in a group than this: the evidence is not shown
-  TARGET_MAX_DEV: 0.065   // the proposed price is at most this much over the market price (inside "slightly above")
+  TARGET_MAX_DEV: 0.065,  // the proposed price is at most this much over the market price (inside "slightly above")
+  MIN_CUT: 0.03           // a proposed price is at least 3 % below the asking price (report and e-mail alike)
 };
 
 /**
@@ -207,7 +236,8 @@ function strengths_(m) {
   var out = [], V = m.visibility, Pr = m.price, L = m.leads;
   if (V.published && V.agencies <= 1) out.push('exclusive');
   else if (V.published && V.rank === 1) out.push('firstPosition');
-  if (Pr.published && Pr.tier <= 4) out.push('priceCompetitive');
+  // Only in line or slightly below: further below, the report asks to confirm the price is intentional, so it is not "a strength"
+  if (Pr.published && Pr.tier >= 3 && Pr.tier <= 4) out.push('priceCompetitive');
   if (L.total && L.daysSinceLast !== null && L.daysSinceLast < 14) out.push('recentInterest');
   if (m.portal.trend !== null && m.portal.trend >= 10 && !(L.daysSinceLast >= getConfig_().SWEEP_FIRST_DAY)) out.push('viewsUp');
   if (m.agent.viewings >= 3) out.push('viewings');
@@ -220,18 +250,35 @@ function actionPlan_(m) {
   var out = [], Pr = m.price, V = m.visibility, L = m.leads, silent = isSilent_(m);
   if (!Pr.published) out.push({ k: 'valuation', who: 'agency' });
   else if (Pr.tier >= 6) out.push({ k: silent ? 'priceAdjust' : Pr.tier >= 7 ? 'priceReview' : 'priceWatch', who: 'owner' });
-  else if (Pr.tier === 5) out.push({ k: 'priceHold', who: 'owner' });
+  else if (Pr.tier === 5) out.push({ k: silent ? 'priceHoldSilent' : wideOfMargin_(m) ? 'priceHoldWide' : 'priceHold', who: 'owner' });
   else if (Pr.tier <= 2) out.push({ k: 'priceConfirm', who: 'owner' });
+  var behind = V.published && V.agencies > 1 && V.rank > 1;
   if (!V.published) out.push({ k: 'publish', who: 'agency' });
-  else if (V.agencies > 1 && V.rank > 1) out.push({ k: 'visibility', who: 'agency' });
-  if (V.published && (silent || (m.portal.trend !== null && m.portal.trend <= -10)))
-    out.push({ k: V.package === 'top_plus' ? 'presentationTop' : 'presentation', who: 'agency' });
+  else if (behind) out.push({ k: 'visibility', who: 'agency' });
+  // A new presentation when the listing has gone quiet, or when its views fall clearly with no recent enquiry
+  var fading = m.portal.trend !== null && m.portal.trend <= -15 && !(L.daysSinceLast !== null && L.daysSinceLast < 14);
+  if (V.published && (silent || fading)) {
+    // Never "a more visible listing" for a premium one, nor a second visibility step when the one above already covers it
+    var premium = V.package === 'top' || V.package === 'top_plus';
+    out.push({ k: premium ? 'presentationTop' : V.package === 'regular' && !behind ? 'presentation' : 'presentationOnly', who: 'agency' });
+  }
   if (L.total) out.push({ k: 'followUp', who: 'agency' });
   out.push({ k: 'review', who: 'both' });
   return out;
 }
 
 function isSilent_(m) { return m.leads.daysSinceLast !== null && m.leads.daysSinceLast >= getConfig_().SWEEP_FIRST_DAY; }
+
+/** Slightly above the market, but by more than the usual closing discount of the district: "within the negotiation margin" would not be true. */
+function wideOfMargin_(m) {
+  return !!(m.price.published && m.price.tier === 5 && m.closings && m.closings.margin !== null && 100 * m.price.deviation > m.closings.margin);
+}
+
+/** "Portal A (main portal)" stays as it is; "Our website" / "Other channels" start in lower case inside a sentence. */
+function sourceInText_(key, lang) {
+  var s = tr_(LEAD_SOURCES[key] || LEAD_SOURCES.OTHER, lang);
+  return /^Portal/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1);
+}
 
 /** The criteria that pick each paragraph. */
 function sectionTexts_(m, lang) {
@@ -244,18 +291,21 @@ function sectionTexts_(m, lang) {
   var V = m.visibility, pkg = V.package ? tr_(PACKAGES[V.package], lang) : '';
   out.visibility = !V.published ? tr_(S.visibility.unpublished, lang)
     : fill_(tr_(V.agencies <= 1 ? S.visibility.exclusive : V.rank === 1 ? S.visibility.first : S.visibility.behind, lang),
-            { agencies: V.agencies, rank: V.rank, package: pkg });
+            { agencies: V.agencies, rank: V.rank, package: pkg || tr_(PACKAGES.regular, lang) });
 
   var L = m.leads;
   out.leads = !L.total ? tr_(S.leads.none, lang)
-    : fill_(tr_(S.leads.some, lang), { leads: leadsText_(L.total, lang), top: L.bySource[0].pct, source: tr_(LEAD_SOURCES[L.bySource[0].key] || LEAD_SOURCES.OTHER, lang), ago: agoText_(L.daysSinceLast, lang) });
-  if (isSilent_(m)) out.leads += fill_(tr_(m.price.published ? S.leads.silent : S.leads.silentNoPrice, lang), { last: L.daysSinceLast });
+    : fill_(tr_(S.leads.some, lang), { leads: leadsText_(L.total, lang), top: fmtShare_(L.bySource[0].pct, lang), source: sourceInText_(L.bySource[0].key, lang), ago: agoText_(L.daysSinceLast, lang) });
+  // Silent listing: "review the price" only when the price is part of the problem (the summary and next steps say the same)
+  var priceOk = m.price.published && m.price.tier <= 5;
+  if (isSilent_(m)) out.leads += fill_(tr_(!m.price.published ? S.leads.silentNoPrice : priceOk ? S.leads.silentPriceOk : S.leads.silent, lang), { last: L.daysSinceLast });
 
-  var Pr = m.price;
+  var Pr = m.price, where = Pr.published ? tr_(RECOMMENDATIONS.where[Pr.where], lang) : '';
+  var margin = m.closings && m.closings.margin !== null ? fmtPct_(m.closings.margin, lang, 1) : '';
   if (Pr.published) {
     var t = PRICE_TIERS[Pr.tier - 1];
     out.priceLabel = tr_(t.label, lang);
-    out.price = fill_(tr_(t.advice, lang), { pct: fmtPct_(100 * Pr.deviation, lang, 1), target: targetText_(Pr, lang) });
+    out.price = fill_(tr_(wideOfMargin_(m) ? S.priceSlightlyWide : t.advice, lang), { pct: fmtPct_(100 * Pr.deviation, lang, 1), target: targetText_(Pr, lang), where: where, margin: margin });
     // Rounded to 0.0 %: "matches" says it better than "0.0 % below"
     if (!signOf_(Pr.deviation)) out.price = tr_(PRICE_TIERS[3].advice, lang);
   } else out.price = fill_(tr_(REPORT_UI[lang].notPublished, lang), { reason: tr_(Pr.reason, lang) });
@@ -277,17 +327,18 @@ function sectionTexts_(m, lang) {
   var A = S.agent, items = [['leads', m.agent.leads], ['exposes', m.agent.exposes], ['viewings', m.agent.viewings]]
     .filter(function (x) { return x[1] > 0; }).map(function (x) { return fill_(tr_(A[x[0]], lang), { n: n(x[1]) }); });
   var joined = items.length <= 1 ? items.join('') : items.slice(0, -1).join(', ') + tr_(A.and, lang) + items[items.length - 1];
-  out.agent = fill_(tr_(A, lang), { agent: P.agent }) + (items.length ? fill_(tr_(A.since, lang), { items: joined }) : '');
+  out.agent = fill_(tr_(A, lang), { agent: P.agent }) + (items.length ? fill_(tr_(P.published ? A.since : A.sinceUnpublished, lang), { items: joined }) : '');
 
   var O = OWNER_TEXTS;
-  var sv = { d: m.leads.daysSinceLast, p: m.portal.trend, n: 0 };
+  var sv = { d: m.leads.daysSinceLast, ago: m.leads.daysSinceLast === null ? '' : agoText_(m.leads.daysSinceLast, lang), p: m.portal.trend, n: 0 };
   out.strengths = m.strengths.map(function (k) {
     if (k === 'viewings') sv.n = m.agent.viewings; else if (k === 'brochures') sv.n = m.agent.exposes;
     return fill_(tr_(O.strengths[k], lang), sv);
   });
   var target = Pr.published ? targetText_(Pr, lang) : '';
   out.plan = m.plan.map(function (s) {
-    return fill_(tr_(O.plan[s.k], lang), { target: target, n: m.leads.total, d: m.leads.daysSinceLast, date: longDate_(m.nextReview, lang) });
+    return fill_(tr_(O.plan[s.k], lang), { target: target, n: m.leads.total, d: m.leads.daysSinceLast, date: longDate_(m.nextReview, lang),
+      reason: Pr.published ? '' : tr_(Pr.reason, lang), where: where, margin: margin });
   });
   if (m.absorption) {
     var ab = m.absorption, av = { inDays: ab.inLine.medianDays, abDays: ab.above.medianDays, still: ab.above.stillPct, inStill: ab.inLine.stillPct };
@@ -310,18 +361,19 @@ function longDate_(iso, lang) {
 /** Criteria of the summary's recommendation, in order (the page mirrors them in recommendation()). */
 function recommendation_(m, lang) {
   var R = RECOMMENDATIONS, Pr = m.price, V = m.visibility, silent = isSilent_(m);
-  if (!Pr.published) return tr_(V.published ? R.noPrice : R.noPriceUnpublished, lang);
+  if (!Pr.published) return fill_(tr_(V.published ? R.noPrice : R.noPriceUnpublished, lang), { reason: tr_(Pr.reason, lang) });
   var v = { sign: signOf_(Pr.deviation), pct: fmtPct_(100 * Pr.deviation, lang, 1), target: targetText_(Pr, lang), days: m.leads.daysSinceLast,
             market: fmtInt_(Math.round(Pr.referenceExact * m.property.area / 5000) * 5000, lang) + ' €',
             pos: tr_(Pr.tier <= 3 ? R.posBelow : Pr.tier === 4 ? R.posInLine : R.posAbove, lang),
-            near: (R.near[lang] || R.near.en)[Math.min(Pr.tier, 5) - 1] };
+            near: (R.near[lang] || R.near.en)[Math.min(Pr.tier, 5) - 1], where: tr_(R.where[Pr.where], lang),
+            date: longDate_(m.nextReview, lang), margin: m.closings && m.closings.margin !== null ? fmtPct_(m.closings.margin, lang, 1) : '' };
   if (!V.published) return fill_(tr_(R.publish, lang), v);
   if (Pr.tier >= 7) return fill_(tr_(silent ? R.reviewSilent : R.reviewPrice, lang), v);
   if (Pr.tier === 6) return fill_(tr_(silent ? R.reviewSilent : R.watchPrice, lang), v);
   if (Pr.tier <= 2) return fill_(tr_(R.belowMarket, lang), v);
   if (V.agencies > 1 && V.rank > 1) return fill_(tr_(R.visibility, lang), v);
   if (silent) return fill_(tr_(R.presentation, lang), v);
-  if (Pr.tier === 5) return fill_(tr_(R.slightlyAbove, lang), v);
+  if (Pr.tier === 5) return fill_(tr_(wideOfMargin_(m) ? R.slightlyAboveWide : R.slightlyAbove, lang), v);
   return fill_(tr_(R.keep, lang), v);
 }
 

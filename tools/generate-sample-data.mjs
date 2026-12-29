@@ -13,6 +13,8 @@ const DAY = 86400000;
 let seed = 20260207;
 function rnd() { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 const pick = a => a[Math.floor(rnd() * a.length)];
+/** Small deterministic hash (FNV-1a) for details that must not consume the random stream. */
+function hashInt(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 const gauss = () => { let u = 0, v = 0; while (!u) u = rnd(); while (!v) v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 const iso = ms => new Date(ms).toISOString().slice(0, 10);
 const r2 = x => Math.round(x * 100) / 100;
@@ -151,11 +153,16 @@ const PORTFOLIO_SIZE = 120;
   const r2n = () => { s2 = (s2 * 16807) % 2147483647; return s2 / 2147483647; };
   const AGENTS_BY_TOWN = [[0, 1], [2, 3], [4], [5, 7], [6]];
   const isSweepDay = d => d === 20 || (d > 20 && (d - 1) % 30 === 0);
+  const usedAreas = new Set(SPEC.map(s => s[3] + s[4]));
   for (let k = 0; SPEC.length < PORTFOLIO_SIZE; k++) {
     const ti = Math.floor(r2n() * TOWNS.length), di = Math.floor(r2n() * TOWNS[ti].districts.length);
     const type = r2n() < 0.68 ? 'flat' : r2n() < 0.8 ? 'house' : 'country';
-    const area = Math.round(type === 'flat' ? 50 + r2n() * 105 : type === 'house' ? 120 + r2n() * 220 : 180 + r2n() * 300);
-    const rooms = Math.min(BED_CAP[type], Math.max(1, Math.round(area / (type === 'flat' ? 32 : 48))));
+    let area = Math.round(type === 'flat' ? 50 + r2n() * 105 : type === 'house' ? 120 + r2n() * 220 : 180 + r2n() * 300);
+    // No two generated homes of the same type with the same size: real portfolios rarely repeat a floor area exactly
+    while (usedAreas.has(type + area)) area += 1 + (k % 3);
+    usedAreas.add(type + area);
+    // Bedrooms as Spanish flats usually have them: about one per 35 m² (a 114 m² flat has 3, not 4)
+    const rooms = Math.min(BED_CAP[type], Math.max(1, Math.round(area / (type === 'flat' ? 35 : 48))));
     const baths = bathsFor(rooms, 0);
     // How owners price in real life: a few slightly below the market, about a quarter in line, most of them above it
     const u = r2n();
@@ -196,7 +203,11 @@ for (const [id, ti, di, type, area, rooms, baths, over, quietDays, ai, published
   const mine = [];
   for (let k = 0; k < nLeads; k++) {
     const ago = k === 0 ? daysNoLead : daysNoLead + Math.round(rnd() * (publishedDays - daysNoLead));
-    const l = { property_id: id, source: pick(leadSources), created_at: iso(T0 - ago * DAY) + ' ' + String(9 + Math.floor(rnd() * 9)).padStart(2, '0') + ':15' };
+    // The minute comes from a hash of the property and the lead (not from rnd(), so the rest of the dataset keeps its figures)
+    const source = pick(leadSources), hour = iso(T0 - ago * DAY) + ' ' + String(9 + Math.floor(rnd() * 9)).padStart(2, '0') + ':';
+    let minute = hashInt(id + '#' + k) % 60;
+    while (mine.some(x => x.created_at === hour + String(minute).padStart(2, '0'))) minute = (minute + 7) % 60;   // never two identical leads
+    const l = { property_id: id, source, created_at: hour + String(minute).padStart(2, '0') };
     leads.push(l); mine.push({ ...l, ms: T0 - ago * DAY });
   }
   // The agent's work follows the enquiries: some become viewings, each one gets a brochure (plus matching buyers from our database)
@@ -206,8 +217,11 @@ for (const [id, ti, di, type, area, rooms, baths, over, quietDays, ai, published
     const agencies = mandate === 'exclusive' ? 1 : 1 + Math.floor(rnd() * 5);
     positioning.push({ property_id: id, rank: Math.floor(rnd() * agencies), package: pick(['regular', 'featured', 'top', 'top_plus']), agencies, file_date: iso(T0 - 3 * DAY) });
     const weeks = Math.floor(publishedDays / 7);
-    // Views over time: most listings fade after the first weeks, some hold steady, a few pick up again (refreshed listing)
-    const shape = rnd(), base = 40 + rnd() * 70;
+    // Views over time: overpriced listings fade after the first weeks, well-priced ones mostly hold steady, and a few pick
+    // up again (a refreshed listing) only when enquiries came back too: a silent listing does not get a sudden rush of views
+    const shape0 = rnd(), base = 40 + rnd() * 70;
+    const fadeShare = over >= 1.08 ? 0.6 : over >= 1.02 ? 0.4 : 0.2;
+    const shape = shape0 < fadeShare ? 0 : (shape0 < 0.85 || daysNoLead > 21) ? 0.7 : 0.9;
     for (let w = weeks; w >= 1; w--) {
       const ws = T0 - w * 7 * DAY - ((new Date(T0).getUTCDay() + 6) % 7) * DAY, age = weeks - w;
       const fade = shape < 0.55 ? Math.max(0.25, 1 - age / (weeks * 1.4)) : shape < 0.85 ? 0.8 + 0.1 * Math.sin(age) : Math.max(0.35, 1 - age / (weeks * 1.2)) + (w <= 5 ? 0.12 * (6 - w) : 0);

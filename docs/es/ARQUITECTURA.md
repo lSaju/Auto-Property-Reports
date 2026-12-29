@@ -25,8 +25,11 @@
      (una ejecución que se detuvo justo después de marcarla) se reintenta. Los inmuebles desconocidos quedan como *Not found*; el mismo inmueble pedido otra vez
      por la misma persona ese día queda como *Duplicate*; por encima de `MAX_FORM_REPORTS_PER_DAY` (o `MAX_FORM_REPORTS_PER_REQUESTER`) las filas siguen en *Pending* para el día siguiente.
      Una petición desde una dirección fuera de `ALLOWED_REQUESTER_DOMAINS` se procesa, pero el informe va al agente del inmueble, nunca a esa dirección.
+     El solicitante es la dirección que verifica Google Forms (columna *Dirección de correo electrónico* o *Email address*) cuando la hoja la tiene; un
+     *Agent email* escrito a mano solo se usa si no, y los límites diarios cuentan la dirección verificada. Una petición se identifica por su *Marca temporal*
+     (tal como la muestra la hoja), así que ordenar o borrar filas no hace que se reintente ni que se pierda; el número de fila queda solo para las personas.
    - Barrido: cada anuncio activo en el portal cuyos días sin contactos son 20, 31, 61, 91… (`sweepDue_`) se convierte en un trabajo,
-     salvo que ya tenga uno del formulario ese día.
+     salvo que ya tenga uno del formulario ese día o un correo creado hoy (una segunda ejecución el mismo día no repite ningún informe del barrido).
    - Guarda la lista de trabajos como `_jobs_<runId>.json` y el estado (cursor, contadores) en las propiedades del script, y solo después cambia los estados
      del formulario, así que una ejecución detenida entre medias nunca pierde una petición.
 2. **Lotes** (`processBatch_`)
@@ -41,14 +44,21 @@
      Si falla, la ejecución horaria de n8n envía el lote igualmente.
    - Añade el registro en hora de la oficina (`yyyy-MM-dd HH:mm:ss`): trabajos, informes, errores, análisis de precio retenidos, lotes, bytes de BigQuery y coste (`USD_PER_TB`).
    - Borra primero el estado y después (cada paso protegido, para que un fallo no deje la ejecución abierta) manda a la papelera las carpetas
-     de día de más de `RETENTION_DAYS` días creadas por el sistema (contienen `_data.json`; el resto de carpetas nunca se toca) y vacía destinatarios,
-     asunto y cuerpo de las filas `SENT` de la salida con más de `OUTBOX_KEEP_DAYS` días (30), conservando las columnas de auditoría.
+     de día de más de `RETENTION_DAYS` días creadas por el sistema (contienen `_data.json`; el resto de carpetas nunca se toca), o las borra definitivamente
+     con `DELETE_PERMANENTLY` mediante el servicio avanzado de Drive (v3, declarado en `appsscript.json`; si no está activado van a la papelera y el
+     registro lo dice), y vacía destinatarios, asunto y cuerpo de las filas `SENT`, `ERROR` y `SENDING` abandonadas de la salida con más de
+     `OUTBOX_KEEP_DAYS` días (30), conservando las columnas de auditoría. Las filas `PENDING` nunca se tocan.
+   - Sin `N8N_WEBHOOK_TOKEN` no se llama al webhook (queda un aviso en el registro): la ejecución horaria envía el lote.
+   - BigQuery: cada consulta está limitada por `BQ_MAX_BYTES_BILLED` y por lo que quede de `BQ_MAX_BYTES_PER_RUN` para las seis juntas;
+     la ejecución se detiene antes de pasarse.
 
 ## Columnas de la salida
 
-`batch_id, created_at, status, kind, property_id, lang, to, cc, bcc, subject, body_html, file_id, file_name, file_url, price_published, request_row, sent_at, error, claimed_by`
+`batch_id, created_at, status, kind, property_id, lang, to, cc, bcc, subject, body_html, file_id, file_name, file_url, price_published, request_row, sent_at, error, claimed_by, request_ts, claimed_at, attempts`
 
-`status`: `PENDING` (lo escribe Apps Script) → `SENDING` (lo reserva n8n, con su id de ejecución en `claimed_by`) → `SENT` o `ERROR` (lo escribe n8n). `request_row` apunta a la fila del formulario que n8n cierra como *Done*.
+`status`: `PENDING` (lo escribe Apps Script) → `SENDING` (lo reserva n8n: id de ejecución en `claimed_by`, hora en `claimed_at`, `attempts` + 1) → `SENT` o `ERROR` (lo escribe n8n).
+`request_ts` es la marca temporal del formulario con la que n8n cierra la petición como *Done*; `request_row` es para las personas (y para filas de versiones anteriores).
+Una salida creada por una versión anterior recibe las tres columnas nuevas al final en la siguiente ejecución.
 
 ## Destinatarios
 
@@ -77,8 +87,9 @@ Criterios de cada párrafo (en `Analysis.gs` y `Texts.gs`):
   cada uno con su recomendación; desde «claramente por encima» incluye un precio propuesto: el menor entre P75 y el precio de mercado + 6,5 %, × superficie,
   redondeado a la baja a 5.000 y siempre al menos 5.000 por debajo del precio actual (si no, no se muestra precio propuesto).
 - **Sin precio pedido, o precio retenido:** sin veredicto, sin gráfico de posición, y sin precio de mercado, rango, desviación, tramo ni precio propuesto en los datos de la página.
-- **Escenarios:** precio actual, precio de mercado, parte alta del mercado (solo cuando supera el precio de mercado), un precio competitivo (el menor entre P25 y
-  el precio de mercado − 3 %, nunca más de un 7 % por debajo del de mercado) y la simulación del propietario, marcada en la fila con la que coincide cuando coincide con una.
+- **Escenarios:** precio actual, precio de mercado, precio alto de mercado (solo cuando supera el de mercado en al menos un 2 % y queda por debajo del precio pedido), un precio competitivo
+  (alrededor de un 3 % por debajo del de mercado, nunca por encima de P25 + 3 %, entre un 2 y un 7 % por debajo del de mercado en múltiplos de 5.000 €, y solo por debajo del precio pedido)
+  y la simulación del propietario, marcada en la fila con la que coincide cuando coincide con una.
 - **Tiempo de venta:** cuánto estuvieron publicadas las viviendas similares ya retiradas (mediana, desde 3 viviendas); y la mediana de días publicados de las ya retiradas (normalmente vendidas)
   a precio de mercado (≤ 5 % por encima) frente a las de más de un 10 % por encima, en la misma búsqueda; solo con 8 o más retiradas en cada grupo y cuando las sobrevaloradas tardaron al menos un 15 % más.
 - **Puntos fuertes:** hasta tres cosas que funcionan (exclusiva, primera posición, contactos, tendencia de visitas, visitas presenciales…).
@@ -113,16 +124,25 @@ Las consultas de `src/Queries.gs` esperan estas tablas en `BQ_DATASET` (se puede
 
 ## Flujos de n8n
 
-- **`report-mailer.workflow.json`**: webhook (autenticación por cabecera) + ejecución horaria → lee la salida → solo `PENDING` → de uno en uno →
-  comprueba la fila (cada destinatario en `ALLOWED_DOMAINS`, un nombre de archivo de informe) → la reserva (`SENDING`, `claimed_by` = id de ejecución) → la vuelve a leer y sigue solo si
-  la reserva sigue siendo suya → descarga el informe de Drive → Gmail con adjunto → marca `SENT` → si venía del formulario, pone la petición en *Done*.
-  Una comprobación, descarga o envío fallido va a una rama que marca la fila como `ERROR` y el bucle continúa. Sheets no tiene transacciones: la reserva hace
-  muy improbable un doble envío, no imposible.
+- **`report-mailer.workflow.json`**: webhook (autenticación por cabecera) + ejecución horaria → lee la salida → filas a enviar (`PENDING`, más las `SENDING`
+  abandonadas hace 30 minutos) → de una en una → busca el archivo del informe en Drive (existe, no está en la papelera, su carpeta es una carpeta de día de la de informes) →
+  comprueba la fila (cada destinatario en `ALLOWED_DOMAINS`, un nombre de archivo de informe, las comprobaciones de Drive) → la vuelve a leer y solo la reserva si nadie la ha
+  cambiado (`SENDING`, `claimed_by` = id de ejecución, `claimed_at`, `attempts`) → espera 5 segundos → la lee otra vez y sigue solo si la reserva sigue siendo suya →
+  descarga el informe → Gmail con adjunto → marca `SENT` → si venía del formulario, pone la petición en *Done* (localizada por `Timestamp`).
+  Una comprobación, descarga o envío fallido va a una rama que marca la fila como `ERROR` y el bucle continúa. Una fila abandonada se reintenta una vez; tras dos
+  intentos se marca `ERROR` («stuck») para que una persona mire la carpeta *Enviados* de Gmail antes de reenviarla. Sheets no tiene transacciones: un doble envío exigiría
+  que dos ejecuciones reservaran la misma fila con más de 5 segundos de diferencia después de leerla ambas sin cambios; para descartarlo por completo, limita n8n a una
+  ejecución de producción a la vez (`N8N_CONCURRENCY_PRODUCTION_LIMIT=1`).
+  Las ejecuciones correctas no se guardan (contienen los correos); las fallidas sí, para diagnosticar. En n8n autoalojado, púrgalas con
+  `EXECUTIONS_DATA_PRUNE=true` y `EXECUTIONS_DATA_MAX_AGE=168` (horas).
+- **`mailer-alerts.workflow.json`**: flujo de errores. Elígelo en *Settings → Error workflow* del envío: cuando una ejecución del envío falla, manda por correo al
+  equipo de datos el flujo, el nodo, el error y un enlace a la ejecución (sin contenido de los informes).
 - **`weekly-positioning-import.workflow.json`**: subida por formulario (autenticación básica) del archivo semanal de posicionamiento del portal, CSV o XLSX → normaliza columnas →
-  cruza con nuestra cartera (BigQuery) → borra las filas de esa semana → carga en `portal_positioning` (volver a subir una semana la sustituye) → añade a una hoja de histórico → resumen por equipo.
+  cruza con nuestra cartera (BigQuery) → borra las filas de esa semana (una vez por subida) → carga en `portal_positioning` (volver a subir una semana la sustituye) → añade a una hoja de histórico → resumen por equipo.
+  Una fecha de archivo futura o de hace más de 120 días se rechaza antes de cargar nada.
   Las filas insertadas por streaming quedan en el búfer de streaming de BigQuery hasta unos 90 minutos y mientras tanto no se pueden borrar: vuelve a subir una semana corregida pasado ese tiempo.
 
-Ambos son plantillas: impórtalos, conecta tus credenciales de Google y sustituye los valores `REPLACE_WITH_...`. Da a la credencial de Google Drive
+Los tres son plantillas: impórtalos, conecta tus credenciales de Google y sustituye los valores `REPLACE_WITH_...`. Da a la credencial de Google Drive
 acceso solo a la carpeta de informes (por ejemplo, una cuenta dedicada con la que se comparte la carpeta), no a todo un Drive.
 
 ## Despliegue
@@ -131,18 +151,20 @@ Desplegar el sistema requiere permiso escrito del autor ([LICENSE](../../LICENSE
 
 1. Crea una hoja de Google para las respuestas del formulario (pestaña `Requests`, columnas `Timestamp, Status, Agent email, Office, Team, Property ID, Language, Reason`)
    y otra vacía para la salida (las pestañas se crean en la primera ejecución). Crea una carpeta de Drive para los informes.
-2. Crea un proyecto de Apps Script, activa el servicio avanzado de BigQuery y copia los archivos de `src/` (con [clasp](https://github.com/google/clasp) o a mano).
+2. Crea un proyecto de Apps Script, activa el servicio avanzado de BigQuery (y Drive v3 si usas `DELETE_PERMANENTLY`; el manifiesto declara los dos) y copia los archivos de `src/` (con [clasp](https://github.com/google/clasp) o a mano).
    Haz que el formulario de peticiones acepte solo cuentas de la empresa y registre el e-mail verificado de quien responde (Google Forms: restringir al dominio, recopilar e-mails verificados).
 3. Copia `config.example.js` a `src/config.js` y rellénalo. Empieza con `TEST_MODE: true`. Guarda `N8N_WEBHOOK_TOKEN` y `EDIT_KEY` en las
    Propiedades del script (Configuración del proyecto → Propiedades del script) en lugar de en el archivo: tienen prioridad sobre él.
 4. Ejecuta `dailyRun` una vez desde el editor para autorizar los permisos y después `installTriggers`.
-5. Importa los flujos de n8n, crea la credencial Header Auth (`X-Webhook-Token` = `N8N_WEBHOOK_TOKEN`), pon `ALLOWED_DOMAINS` en el nodo de comprobación del envío y actívalos.
+5. Importa los flujos de n8n, crea la credencial Header Auth (`X-Webhook-Token` = `N8N_WEBHOOK_TOKEN`), pon `ALLOWED_DOMAINS` y `REPORTS_FOLDER_ID` en el nodo de comprobación del envío,
+   elige el flujo de avisos como flujo de errores del envío y actívalos. Pon en `LISTING_URL_PATTERN` la dirección de los anuncios de tu portal (`{id}` = id del anuncio).
 
 `EDIT_KEY` es cosmética: evita que un propietario edite un informe por descuido, no es un control de acceso (la página es un archivo que tiene quien la recibe).
+El modo edición se abre añadiendo `#edit` o `?edit` a la dirección del informe; con `EDIT_KEY` vacía está desactivado.
 
 ## Pruebas y demo
 
 `tools/load-gas.mjs` carga todos los `.gs` en una VM de Node junto con `tools/gas-shim.js`, una simulación en memoria de
 SpreadsheetApp, DriveApp, PropertiesService, LockService, ScriptApp, UrlFetchApp, HtmlService y Utilities. `runDaily()` llama a
 `dailyRun` y después a cada activador `continueRun` que programa, como haría Apps Script. `FIXED_NOW` fija «hoy» para que los resultados sean reproducibles.
-`tests/run.mjs` (82 pruebas) también ejecuta el propio script del informe sobre un DOM simulado mínimo para comprobar lo que dibuja la página. Node 22 o posterior.
+`tests/run.mjs` (114 pruebas) también ejecuta el propio script del informe sobre un DOM simulado mínimo para comprobar lo que dibuja la página. Node 22 o posterior.

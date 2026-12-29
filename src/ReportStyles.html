@@ -32,9 +32,12 @@ h1{font-family:var(--serif);font-weight:400;font-size:40px;line-height:1.1;margi
 .skip{position:absolute;left:-9999px;top:8px;background:#fff;color:var(--navy);padding:8px 14px;border-radius:3px;z-index:10}
 .skip:focus{left:12px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.scale .short{display:none}
 .edit-msg{margin:12px 0 0;background:#fbf3f1;color:var(--alert);border-radius:3px;padding:6px 10px;font-size:13px}
 .edited-note{margin:14px 0 0;font-size:12.5px;color:var(--brass-ink);background:var(--brass-bg);border:1px solid var(--brass-soft);border-radius:var(--r);padding:8px 14px}
 .scroll-hint{display:none;font-size:12px;color:var(--muted);margin:0 0 6px}
+.scroll-hint.on{display:block}
+[data-k]{white-space:pre-line}
 
 /* key figures: boxed, centred */
 .tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;background:var(--card);padding:22px 36px;border-radius:0 0 var(--r) var(--r);border:1px solid var(--line);border-top:0}
@@ -85,11 +88,11 @@ p.t{margin:0 0 16px;font-size:15.5px;line-height:1.7}
 .sim .out{grid-template-columns:repeat(3,1fr)}
 /* scenarios */
 .scen{max-height:none}
-.scen td,.scen th{white-space:normal}
+.scen th{white-space:normal}.scen td{white-space:nowrap}
 .scen tbody th{font-weight:600;font-size:13.5px;letter-spacing:0;text-transform:none;color:var(--ink);background:none;position:static;padding:11px 12px;border-bottom:1px solid var(--line-soft)}
 .scen .sub{font-size:11.5px;color:var(--muted)}
 .scen tbody tr:nth-child(even) th{background:#fcfbf9}
-.tbl-wrap.scen th:first-child,.tbl-wrap.scen td:first-child{text-align:left;width:auto}
+.tbl-wrap.scen th:first-child,.tbl-wrap.scen td:first-child,.tbl-wrap.scen:not(.ro) th:first-child{text-align:left;width:auto;min-width:140px}
 .scen tr.cur td,.scen tr.cur th{background:#fbf3f1!important}
 .scen tr.sim-row td,.scen tr.sim-row th{background:var(--brass-bg)!important}
 /* map */
@@ -162,12 +165,14 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .recalc{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:0 0 12px;font-size:13.5px;background:var(--navy-soft);border-radius:var(--r);padding:10px 14px}
 .recalc .msg{flex:1}
 .recalc button{border:1px solid #c9d3dd;background:#fff;border-radius:3px;padding:4px 10px;color:var(--navy);font:inherit;font-size:12.5px;cursor:pointer}
-.tbl-wrap{max-height:430px;overflow:auto;border:1px solid var(--line);border-radius:var(--r)}
+/* position:relative keeps the visually hidden weight labels (.sr) inside the scrolling box: without it they widen the page on phones */
+.tbl-wrap{position:relative;max-height:430px;overflow:auto;border:1px solid var(--line);border-radius:var(--r)}
+.tbl-wrap.scen{max-height:none}
 table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
 th{position:sticky;top:0;background:#f4f1ec;font-weight:600;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);text-align:right;padding:11px 12px;border-bottom:1px solid var(--line);z-index:1}
 td{padding:9px 12px;border-bottom:1px solid var(--line-soft);text-align:right;white-space:nowrap}
 tbody tr:nth-child(even) td{background:#fcfbf9}
-.tbl-wrap:not(.ro) th:first-child,.tbl-wrap:not(.ro) td:first-child{text-align:center;width:48px}
+.tbl-wrap:not(.ro):not(.scen) th:first-child,.tbl-wrap:not(.ro):not(.scen) td:first-child{text-align:center;width:48px}
 th.l,td.l{text-align:left}
 td b{font-weight:600}
 input[type=checkbox]{accent-color:var(--navy);width:15px;height:15px}
@@ -200,35 +205,42 @@ footer{display:flex;justify-content:space-between;gap:24px;padding:22px 4px 0;fo
 footer .wm{font-family:var(--serif);letter-spacing:.3em;text-transform:uppercase;color:var(--ink);white-space:nowrap}
 
 @media screen and (max-width:820px){
-  .scroll-hint{display:block}
   .wrap{padding:12px 10px 40px}
   .cover{padding:20px 20px 26px}.mast{flex-wrap:wrap}
   .title{grid-template-columns:1fr}.title .date{text-align:left}
   h1{font-size:30px}
-  .tiles{grid-template-columns:1fr 1fr;padding:16px 20px}
+  .tiles{grid-template-columns:1fr 1fr;padding:16px 20px}.tiles .tile:last-child:nth-child(odd){grid-column:span 2}
   section,.summary{padding:22px 20px}
   .points,.grid3,.grid2,.glossary{grid-template-columns:1fr}
   .sim .out{grid-template-columns:1fr 1fr}
   .mapbox{grid-template-columns:1fr}
   .plan li{grid-template-columns:1fr;gap:6px}.who{justify-self:start}
-  .hbar{grid-template-columns:96px 1fr 70px;gap:10px}
+  .hbar{grid-template-columns:120px 1fr 64px;gap:10px;font-size:13px}.hbar>span:first-child{overflow-wrap:anywhere}
   .ladder span{width:36px;height:36px}
   footer{flex-direction:column}
+  /* iOS zooms into controls with text under 16 px */
+  input,select,textarea{font-size:16px}
+}
+@media screen and (max-width:600px){
+  .scale .long{display:none}.scale .short{display:inline}
+  .grid3 .tile .v,.grid2 .tile .v{font-size:22px}
 }
 @media print{
   @page{margin:14mm 12mm}
   body{background:#fff;font-size:12.5px}
   .wrap{padding:0;max-width:none}
-  .tools,.edit-banner,.recalc button,.sim,.filters,.tbl-wrap:not(.scen):not(.ro) th:first-child,.tbl-wrap:not(.scen):not(.ro) td:first-child,.hint,.tip{display:none!important}
+  .tools,.edit-banner,.recalc button,.sim,.filters,.tbl-wrap:not(.scen):not(.ro) th:first-child,.tbl-wrap:not(.scen):not(.ro) td:first-child,.tip,.screen-only{display:none!important}
   section,.summary{border-color:#ddd;break-inside:auto}
-  section>header,.tile,.point,.chartbox,.map,.plan li,details,tr{break-inside:avoid}
+  section>header,.tile,.point,.chartbox,.map,.plan li,details,tr,.advice,.strengths,.scalebox,.mapbox,.grid3,.grid2{break-inside:avoid}
+  thead{display:table-header-group}
+  th{background:#f4f1ec!important;color:var(--muted)!important}
+  th button.sort span{display:none}
   h2{break-after:avoid}
   body.editing [data-k]{outline:0!important}
   details>summary{list-style:none}
   .tbl-wrap{max-height:none;overflow:visible}
   th{position:static}
   .skip,.scroll-hint,.edit-msg{display:none!important}
-  .mapbox{break-inside:auto}
   tr.off{display:none}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }

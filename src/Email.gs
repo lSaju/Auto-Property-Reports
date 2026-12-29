@@ -60,10 +60,12 @@ function buildEmail_(model, job) {
   var kpis = '';
   for (var ki = 0; ki < cells.length; ki += 2) kpis += '<tr' + (ki ? ' style="border-top:1px solid ' + LINE + '"' : '') + '>' + cells[ki] + (cells[ki + 1] || '<td width="50%"></td>') + '</tr>';
 
-  // Diagnosis (and the proposed price when the review is worth it: from "above market" and at least a 3 % change)
+  // Diagnosis (and the proposed price when the review is worth it: from "above market"; the target is always at least
+  // ENGINE_OWNER.MIN_CUT below the asking price, so the report and the e-mail propose exactly the same figure)
   var diag;
   var cut = Pr.published && Pr.target ? 1 - Pr.target / P.price : 0;
-  var propose = Pr.published && Pr.tier >= 6 && Pr.target && cut >= 0.03;
+  var propose = !!(Pr.published && Pr.tier >= 6 && Pr.target && cut >= ENGINE_OWNER.MIN_CUT);
+  var where = Pr.published ? tr_(RECOMMENDATIONS.where[Pr.where], lang) : '';
   if (Pr.published) {
     var radius = model.comparables.radiusM >= 1000 ? fmtPct_(model.comparables.radiusM / 1000, lang, 1) + ' km' : fmtInt_(model.comparables.radiusM, lang) + ' m';
     diag = label(tr_(E.diagnosisTitle, lang)) +
@@ -74,18 +76,20 @@ function buildEmail_(model, job) {
     if (propose) diag += '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px;border:1px solid ' + LINE + ';border-left:3px solid ' + BRASS + '"><tr><td style="padding:14px 18px">' +
       '<div style="font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:' + MUTED + '">' + esc_(tr_(E.proposalTitle, lang)) + '</div>' +
       '<div style="font-family:' + SERIF + ';font-size:26px;color:' + INK + ';margin-top:4px">' + esc_(eur(Pr.target)) + '</div>' +
-      '<div style="font-size:12.5px;color:' + MUTED + ';margin-top:2px">' + esc_(fill_(tr_(E.proposalSub, lang), { diff: fmtInt_(P.price - Pr.target, lang), pct: fmtPct_(100 * cut, lang, 1) })) + '</div></td></tr></table>';
+      '<div style="font-size:12.5px;color:' + MUTED + ';margin-top:2px">' + esc_(fill_(tr_(E.proposalSub, lang), { diff: fmtInt_(P.price - Pr.target, lang), pct: fmtPct_(100 * cut, lang, 1), where: where })) + '</div></td></tr></table>';
   } else diag = label(tr_(E.diagnosisTitle, lang)) + '<p style="margin:0;font-size:15px;line-height:1.65">' + esc_(fill_(tr_(E.notPublished, lang), { reason: tr_(Pr.reason, lang) })) + '</p>';
 
   // Talking points: only facts that are in the report
   var pts = [];
   if (Pr.published) {
     pts.push(fill_(tr_(E.points.range, lang), { lo: fmtInt_(Pr.p25, lang), hi: fmtInt_(Pr.p75, lang), unit: fmtInt_(P.unit, lang) }));
-    if (propose) pts.push(fill_(tr_(E.points.target, lang), { target: eur(Pr.target) }));
+    if (propose) pts.push(fill_(tr_(E.points.target, lang), { target: eur(Pr.target), where: where }));
     if (model.absorption && Pr.tier >= 5) pts.push(fill_(tr_(E.points.absorption, lang), { inDays: model.absorption.inLine.medianDays, abDays: model.absorption.above.medianDays }));
     if (model.closings && model.closings.margin !== null && model.closings.margin !== undefined && Pr.tier >= 5) pts.push(fill_(tr_(E.points.margin, lang), { district: P.district, margin: fmtPct_(model.closings.margin, lang, 1) }));
-    var sb = searchBands_(P.price, c.SEARCH_PRICE_STEPS);
-    if (Pr.tier >= 5 && sb && sb.below && (P.price - sb.below) / P.price <= 0.06) pts.push(fill_(tr_(E.points.search, lang), { below: fmtInt_(sb.below, lang) }));
+    // One price per briefing: with a proposal, the search argument is about the proposed price itself, never a second figure
+    var sb = searchBands_(P.price, c.SEARCH_PRICE_STEPS), sbT = propose ? searchBands_(Pr.target, c.SEARCH_PRICE_STEPS) : null;
+    if (propose) { if (sb && sbT && sbT.band < sb.band) pts.push(fill_(tr_(E.points.targetSearch, lang), { target: eur(Pr.target), band: fmtInt_(sbT.band, lang) })); }
+    else if (Pr.tier >= 5 && sb && sb.below && (P.price - sb.below) / P.price <= 0.06) pts.push(fill_(tr_(E.points.search, lang), { below: fmtInt_(sb.below, lang) }));
   }
   if (L.daysSinceLast !== null && L.daysSinceLast >= c.SWEEP_FIRST_DAY) pts.push(fill_(tr_(E.points.silent, lang), { days: L.daysSinceLast }));
   if (X.strengths && X.strengths.length) pts.push(fill_(tr_(E.points.strength, lang), { s: X.strengths[0].charAt(0).toLowerCase() + X.strengths[0].slice(1) }));
@@ -125,7 +129,7 @@ function buildEmail_(model, job) {
     row('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid ' + LINE + ';border-bottom:1px solid ' + LINE + '">' + kpis + '</table>', '20px 36px 0') +
     row(diag, '24px 36px 0') + pointsHtml + planHtml +
     row('<div style="border-top:1px solid ' + LINE + ';padding-top:18px">' + label(tr_(E.howTitle, lang)) +
-      '<p style="margin:0;font-size:13.5px;line-height:1.6;color:' + MUTED + '">' + esc_(tr_(E.how, lang)) + '</p></div>', '26px 36px 0') +
+      '<p style="margin:0;font-size:13.5px;line-height:1.6;color:' + MUTED + '">' + esc_(tr_(Pr.published ? E.how : E.howNoPrice, lang) + (c.EDIT_KEY ? tr_(E.howEdit, lang) : '')) + '</p></div>', '26px 36px 0') +
     row('<p style="margin:0 0 14px">' + fill_(esc_(tr_(E.closing, lang)), { support: '<a href="mailto:' + esc_(c.SUPPORT_EMAIL) + '" style="color:' + BRASS + '">' + esc_(c.SUPPORT_EMAIL) + '</a>' }) + '</p>' +
       '<p style="margin:0">' + esc_(tr_(E.signoff, lang)) + '<br><b>' + esc_(tr_(c.TEAM_NAME, lang)) + '</b><br><span style="color:' + MUTED + '">' + esc_(c.COMPANY_NAME) + '</span></p>', '22px 36px 28px;font-size:14px;line-height:1.6') +
     '<tr><td class="px" style="padding:14px 36px;border-top:1px solid ' + LINE + ';background:#faf8f4;font-size:11px;line-height:1.55;color:#6c737a">' +

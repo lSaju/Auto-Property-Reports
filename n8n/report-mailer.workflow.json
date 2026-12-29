@@ -3,9 +3,9 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Report mailer\nApps Script writes one row per e-mail in the **Outbox** sheet and calls the webhook when a batch is ready.\nThis workflow sends each row with Gmail (report attached from Drive), marks it SENT and closes the request in the form sheet.\n\nThe hourly schedule is a safety net: if the webhook call fails, pending rows go out within the hour.\nBefore sending, each row is checked (recipients only in ALLOWED_DOMAINS, a report file name as Apps Script writes it), then claimed: status SENDING and claimed_by = this execution id. The row is read again and only sent if the claim is still ours, so the webhook run and the hourly run never send the same e-mail twice. A failed check, download or send marks the row ERROR and the loop goes on.\nThe webhook requires the X-Webhook-Token header: create a Header Auth credential (name X-Webhook-Token, value = N8N_WEBHOOK_TOKEN in Apps Script) and select it in the webhook node.\nGive the Google Drive credential access to the reports folder only (a shared folder for a dedicated account), not the whole Drive.\n\nConnect your own Google credentials and replace the `REPLACE_WITH_...` IDs and ALLOWED_DOMAINS.",
+        "content": "## Report mailer\nApps Script writes one row per e-mail in the **Outbox** sheet and calls the webhook when a batch is ready.\nThis workflow sends each row with Gmail (report attached from Drive), marks it SENT and closes the request in the form sheet.\n\nThe hourly schedule is a safety net: if the webhook call fails, pending rows go out within the hour.\n\n**Before sending**, each row is checked: recipients only in ALLOWED_DOMAINS, a report file name as Apps Script writes it, and a Drive file that exists, is not in the bin and sits in a day folder of REPORTS_FOLDER_ID.\n\n**No double sends**: a row is read again and claimed only if nobody changed it (status SENDING, claimed_by = this execution, claimed_at, attempts). After a 5-second pause it is read once more and sent only if the claim is still ours, so the webhook run and the hourly run never send the same e-mail twice.\nA row left in SENDING for 30 minutes (an execution that stopped half-way) is retried once; after 2 attempts it is marked ERROR for a person to check Gmail's Sent folder. A failed check, download or send marks the row ERROR and the loop goes on.\n\n**Alerts**: import mailer-alerts.workflow.json and pick it in this workflow's Settings → Error workflow, so a crash e-mails the data team.\n**Privacy**: successful executions are not saved (they contain the e-mails); failed ones are, for diagnosis. Prune them with EXECUTIONS_DATA_PRUNE=true and EXECUTIONS_DATA_MAX_AGE=168 (hours) on self-hosted n8n.\n\nThe webhook requires the X-Webhook-Token header: create a Header Auth credential (name X-Webhook-Token, value = N8N_WEBHOOK_TOKEN in Apps Script) and select it in the webhook node.\nGive the Google Drive credential access to the reports folder only (a shared folder for a dedicated account), not the whole Drive.\n\nConnect your own Google credentials and replace the `REPLACE_WITH_...` IDs and ALLOWED_DOMAINS.",
         "width": 520,
-        "height": 380
+        "height": 620
       },
       "id": "00000000-0000-4000-8000-000000000002",
       "name": "Note 1",
@@ -85,38 +85,13 @@
     },
     {
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "loose"
-          },
-          "combinator": "and",
-          "conditions": [
-            {
-              "leftValue": "={{ $json.status }}",
-              "rightValue": "PENDING",
-              "operator": {
-                "type": "string",
-                "operation": "equals"
-              }
-            },
-            {
-              "leftValue": "={{ $json.to }}",
-              "rightValue": "",
-              "operator": {
-                "type": "string",
-                "operation": "notEmpty",
-                "singleValue": true
-              }
-            }
-          ]
-        },
-        "options": {}
+        "mode": "runOnceForAllItems",
+        "jsCode": "// PENDING rows, and SENDING rows abandoned for STALE_MINUTES (an execution stopped between the claim and \"Mark SENT\").\n// An abandoned row is retried while attempts < MAX_ATTEMPTS; after that it is marked ERROR (\"stuck\") for a person to check:\n// the e-mail may have gone out before the execution stopped, so it is never resent blindly more than once.\nconst STALE_MINUTES = 30, MAX_ATTEMPTS = 2, now = Date.now();\nconst out = [];\nfor (const { json: r } of $input.all()) {\n  if (!String(r.to || '').trim()) continue;\n  if (r.status === 'PENDING') { out.push({ json: r }); continue; }\n  if (r.status !== 'SENDING') continue;\n  const at = Date.parse(r.claimed_at || '');\n  if (!(now - at > STALE_MINUTES * 60000)) continue;   // still being sent by another execution (or no claim time: left alone)\n  out.push({ json: { ...r, stuck: Number(r.attempts || 0) >= MAX_ATTEMPTS } });\n}\nreturn out;"
       },
       "id": "00000000-0000-4000-8000-000000000006",
-      "name": "Only PENDING",
-      "type": "n8n-nodes-base.filter",
-      "typeVersion": 2.2,
+      "name": "Rows to send",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         480,
         100
@@ -152,7 +127,7 @@
       "type": "n8n-nodes-base.googleDrive",
       "typeVersion": 3,
       "position": [
-        1540,
+        2140,
         180
       ],
       "onError": "continueErrorOutput"
@@ -180,7 +155,7 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        1760,
+        2360,
         180
       ],
       "onError": "continueErrorOutput"
@@ -216,7 +191,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1980,
+        2580,
         100
       ]
     },
@@ -229,7 +204,7 @@
           "combinator": "and",
           "conditions": [
             {
-              "leftValue": "={{ $('One at a time').item.json.request_row }}",
+              "leftValue": "={{ String($('One at a time').item.json.request_ts || $('One at a time').item.json.request_row || '') }}",
               "rightValue": "",
               "operator": {
                 "type": "string",
@@ -246,7 +221,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2200,
+        2800,
         100
       ]
     },
@@ -266,10 +241,10 @@
         "columns": {
           "mappingMode": "defineBelow",
           "matchingColumns": [
-            "row_number"
+            "Timestamp"
           ],
           "value": {
-            "row_number": "={{ $('One at a time').item.json.request_row }}",
+            "Timestamp": "={{ $('One at a time').item.json.request_ts }}",
             "Status": "Done"
           }
         },
@@ -280,8 +255,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        2420,
-        40
+        3240,
+        -40
       ]
     },
     {
@@ -315,7 +290,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1980,
+        2580,
         300
       ]
     },
@@ -338,9 +313,11 @@
             "file_id"
           ],
           "value": {
-            "file_id": "={{ $json.file_id }}",
+            "file_id": "={{ $('One at a time').item.json.file_id }}",
             "status": "SENDING",
-            "claimed_by": "={{ $execution.id }}"
+            "claimed_by": "={{ $execution.id }}",
+            "claimed_at": "={{ $now.toISO() }}",
+            "attempts": "={{ Number($('One at a time').item.json.attempts || 0) + 1 }}"
           }
         },
         "options": {}
@@ -349,23 +326,23 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1180,
-        20
+        1660,
+        -200
       ],
       "id": "claim-sending-row"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Last line of defence before Gmail: every recipient in an allowed domain, and a file name as Apps Script writes it.\nconst ALLOWED_DOMAINS = ['brisahomes.example'];   // REPLACE_WITH your company domain(s)\nconst r = $json, bad = [];\nconst emails = [r.to, r.cc, r.bcc].join(',').split(',').map(s => s.trim()).filter(Boolean);\nfor (const e of emails) { const m = /^[^\\s@<>\"]+@([a-z0-9.-]+)$/i.exec(e); if (!m || !ALLOWED_DOMAINS.includes(m[1].toLowerCase())) bad.push('recipient ' + e); }\nif (!/^[A-Za-z0-9-]+_\\d{4}-\\d{2}-\\d{2}_[a-z]{2}\\.html$/.test(String(r.file_name || ''))) bad.push('file name');\nreturn { json: { ...r, invalid: bad.length ? 'Blocked by the mailer check: ' + bad.join(', ') : '' } };"
+        "jsCode": "// Last line of defence before Gmail: every recipient in an allowed domain, a file name as Apps Script writes it,\n// and a file that really is one of ours (in a day folder of the reports folder, not in the bin).\nconst ALLOWED_DOMAINS = ['brisahomes.example'];          // REPLACE_WITH your company domain(s)\nconst REPORTS_FOLDER_ID = 'REPLACE_WITH_REPORTS_FOLDER_ID';   // the same folder as REPORTS_FOLDER_ID in Apps Script\nconst r = $('One at a time').item.json, file = $('Drive file').item.json || {}, folder = $json || {}, bad = [];\nif (r.stuck) bad.push('stuck in SENDING after ' + r.attempts + ' attempts (check Gmail \"Sent\" before resending)');\nconst emails = [r.to, r.cc, r.bcc].join(',').split(',').map(s => s.trim()).filter(Boolean);\nfor (const e of emails) { const m = /^[^\\s@<>\"]+@([a-z0-9.-]+)$/i.exec(e); if (!m || !ALLOWED_DOMAINS.includes(m[1].toLowerCase())) bad.push('recipient ' + e); }\nif (!/^[A-Za-z0-9-]+_\\d{4}-\\d{2}-\\d{2}_[a-z]{2}\\.html$/.test(String(r.file_name || ''))) bad.push('file name');\nif (!file.id) bad.push('report file not found in Drive');\nelse {\n  if (file.trashed) bad.push('report file is in the bin');\n  if (file.name !== r.file_name) bad.push('file name differs in Drive');\n  if (!folder.id || folder.trashed || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(folder.name || '')) || !(folder.parents || []).includes(REPORTS_FOLDER_ID)) bad.push('file is not in a day folder of the reports folder');\n}\nreturn { json: { ...r, invalid: bad.length ? 'Blocked by the mailer check: ' + bad.join(', ') : '' } };"
       },
       "id": "00000000-0000-4000-8000-000000000020",
       "name": "Check row",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        940,
-        20
+        1180,
+        -120
       ]
     },
     {
@@ -394,8 +371,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1060,
-        20
+        1300,
+        -120
       ]
     },
     {
@@ -426,8 +403,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1300,
-        20
+        1900,
+        -200
       ]
     },
     {
@@ -463,8 +440,231 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
+        2020,
+        -200
+      ]
+    },
+    {
+      "id": "drive-file-check",
+      "name": "Drive file",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        -120
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent($('One at a time').item.json.file_id) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "fields",
+              "value": "id,name,parents,trashed"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_WITH_DRIVE_CREDENTIAL_ID",
+          "name": "Google Drive (reports folder)"
+        }
+      }
+    },
+    {
+      "id": "drive-folder-check",
+      "name": "Day folder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1060,
+        -120
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(($json.parents || ['none'])[0]) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "fields",
+              "value": "id,name,parents,trashed"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_WITH_DRIVE_CREDENTIAL_ID",
+          "name": "Google Drive (reports folder)"
+        }
+      }
+    },
+    {
+      "id": "read-before-claim",
+      "name": "Read before claim",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
         1420,
-        20
+        -200
+      ],
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_OUTBOX_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Outbox"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "file_id",
+              "lookupValue": "={{ $('One at a time').item.json.file_id }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "still-free",
+      "name": "Still free?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        -200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "={{ $('One at a time').item.json.status }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "leftValue": "={{ String($json.claimed_by || '') }}",
+              "rightValue": "={{ String($('One at a time').item.json.claimed_by || '') }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "leftValue": "={{ $json.status === 'PENDING' || $json.status === 'SENDING' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "wait-after-claim",
+      "name": "Let other claims land",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1780,
+        -200
+      ],
+      "parameters": {
+        "amount": 5,
+        "unit": "seconds"
+      },
+      "webhookId": "00000000-0000-4000-8000-0000000000aa"
+    },
+    {
+      "id": "known-by-timestamp",
+      "name": "Known by timestamp?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3020,
+        40
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ String($('One at a time').item.json.request_ts || '') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_REQUESTS_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Requests"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "row_number"
+          ],
+          "value": {
+            "row_number": "={{ $('One at a time').item.json.request_row }}",
+            "Status": "Done"
+          }
+        },
+        "options": {}
+      },
+      "id": "request-done-by-row",
+      "name": "Request -> Done (by row)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3240,
+        120
       ]
     }
   ],
@@ -472,7 +672,9 @@
   "settings": {
     "executionOrder": "v1",
     "timezone": "Europe/Madrid",
-    "saveDataErrorExecution": "all"
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
   },
   "active": false,
   "tags": [],
@@ -503,18 +705,7 @@
       "main": [
         [
           {
-            "node": "Only PENDING",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Only PENDING": {
-      "main": [
-        [
-          {
-            "node": "One at a time",
+            "node": "Rows to send",
             "type": "main",
             "index": 0
           }
@@ -526,7 +717,7 @@
         [],
         [
           {
-            "node": "Check row",
+            "node": "Drive file",
             "type": "main",
             "index": 0
           }
@@ -584,7 +775,7 @@
       "main": [
         [
           {
-            "node": "Request -> Done",
+            "node": "Known by timestamp?",
             "type": "main",
             "index": 0
           }
@@ -624,7 +815,7 @@
       "main": [
         [
           {
-            "node": "Read the row again",
+            "node": "Let other claims land",
             "type": "main",
             "index": 0
           }
@@ -646,7 +837,7 @@
       "main": [
         [
           {
-            "node": "Claim row (SENDING)",
+            "node": "Read before claim",
             "type": "main",
             "index": 0
           }
@@ -680,6 +871,108 @@
             "index": 0
           }
         ],
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rows to send": {
+      "main": [
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drive file": {
+      "main": [
+        [
+          {
+            "node": "Day folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Day folder": {
+      "main": [
+        [
+          {
+            "node": "Check row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read before claim": {
+      "main": [
+        [
+          {
+            "node": "Still free?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still free?": {
+      "main": [
+        [
+          {
+            "node": "Claim row (SENDING)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Let other claims land": {
+      "main": [
+        [
+          {
+            "node": "Read the row again",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Known by timestamp?": {
+      "main": [
+        [
+          {
+            "node": "Request -> Done",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Request -> Done (by row)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request -> Done (by row)": {
+      "main": [
         [
           {
             "node": "One at a time",

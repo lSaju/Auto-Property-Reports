@@ -36,6 +36,8 @@ const SHOTS = [
   { f: '08-price-not-published', p: R + 'BH-1135_2026-12-07_es.html', lang: 'en', at: '#s-price' },
   { f: '09-mobile', p: R + 'BH-1166_2026-12-07_en.html', w: 390, h: 844, mobile: true },
   { f: '10-email-sweep', p: 'demo/index.html', at: '#emails', h: 1100, js: 'show(' + 8 + ')' },
+  // Link preview (Open Graph / social cards): 1200 × 630, the size every network expects
+  { f: 'og-image', dir: 'assets', p: R + 'BH-1043_2026-12-07_es.html', lang: 'en', w: 1200, h: 630 },
 ];
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -86,8 +88,9 @@ try {
       params = { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height: H, scale: 1 } };
     }
     const shot = await cdp.send('Page.captureScreenshot', params);
-    writeFileSync(join(root, 'assets/screenshots', s.f + '.png'), Buffer.from(shot.data, 'base64'));
-    console.log('OK assets/screenshots/' + s.f + '.png');
+    const dir = s.dir || 'assets/screenshots';
+    writeFileSync(join(root, dir, s.f + '.png'), Buffer.from(shot.data, 'base64'));
+    console.log('OK ' + dir + '/' + s.f + '.png');
   }
   cdp.close();
 } finally {

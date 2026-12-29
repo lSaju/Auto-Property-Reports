@@ -18,7 +18,8 @@
 
 var REQ_STATUS = { PENDING: 'Pending', QUEUED: 'In queue', DONE: 'Done', NOT_FOUND: 'Not found', DUPLICATE: 'Duplicate' };
 var OUTBOX_HEADERS = ['batch_id', 'created_at', 'status', 'kind', 'property_id', 'lang', 'to', 'cc', 'bcc', 'subject',
-                      'body_html', 'file_id', 'file_name', 'file_url', 'price_published', 'request_row', 'sent_at', 'error', 'claimed_by'];
+                      'body_html', 'file_id', 'file_name', 'file_url', 'price_published', 'request_row', 'sent_at', 'error', 'claimed_by',
+                      'request_ts', 'claimed_at', 'attempts'];
 var RUN_LOG_HEADERS = ['run_id', 'started', 'finished', 'form_jobs', 'sweep_jobs', 'reports', 'errors', 'price_not_published',
                        'batches', 'bq_bytes', 'bq_cost_usd'];
 var PROP = { RUN: 'RUN_STATE' };
@@ -101,12 +102,15 @@ function prepareRun_() {
   var jobs = [], seen = {}, marks = [];
 
   if (c.RUN_FORM_REQUESTS) {
-    var sh = sheet_(c.REQUESTS_SHEET_ID, c.REQUESTS_TAB), values = sh.getDataRange().getValues(), H = headerIndex_(values[0]);
+    var sh = sheet_(c.REQUESTS_SHEET_ID, c.REQUESTS_TAB), range = sh.getDataRange(), values = range.getValues(), H = headerIndex_(values[0]);
+    // A request is known by its form timestamp (as the sheet displays it, which is what n8n reads), not by its row:
+    // rows move when someone sorts or deletes lines in the response sheet. The row number is kept for people.
+    var shown = H.timestamp >= 0 ? range.getDisplayValues() : null;
     var inOutbox = outboxRequestRows_(), perKey = {}, perRequester = {};
     for (var r = 1; r < values.length; r++) {
-      var status = String(values[r][H.status]).trim();
+      var status = String(values[r][H.status]).trim(), ts = shown ? String(shown[r][H.timestamp]).trim() : '';
       // "In queue" with no e-mail in the outbox: a run marked it and then stopped before queuing it. It is retried.
-      if (status === REQ_STATUS.QUEUED && !inOutbox[r + 1]) log_('WARN  Row ' + (r + 1) + ' was left "In queue" without a report: retrying it');
+      if (status === REQ_STATUS.QUEUED && !(ts ? inOutbox.ts[ts] : inOutbox.row[r + 1])) log_('WARN  Row ' + (r + 1) + ' was left "In queue" without a report: retrying it');
       else if (status !== REQ_STATUS.PENDING) continue;
       var pid = String(values[r][H.property_id]).trim().toUpperCase();
       if (!idx.properties[pid]) { marks.push([r + 1, REQ_STATUS.NOT_FOUND]); log_('WARN  Row ' + (r + 1) + ': ' + pid + ' not in the portfolio'); continue; }
@@ -120,7 +124,7 @@ function prepareRun_() {
         log_('WARN  Row ' + (r + 1) + ': daily limit of form reports reached, it stays Pending for tomorrow'); continue;
       }
       perKey[key] = r + 1; perRequester[who] = (perRequester[who] || 0) + 1;
-      jobs.push({ kind: 'form', propertyId: pid, lang: parseLang_(values[r][H.language]), requester: requester, requesterName: requester ? nameFromEmail_(requester) : '', row: r + 1 });
+      jobs.push({ kind: 'form', propertyId: pid, lang: parseLang_(values[r][H.language]), requester: requester, requesterName: requester ? nameFromEmail_(requester) : '', row: r + 1, ts: ts });
       marks.push([r + 1, REQ_STATUS.QUEUED]);
       seen[pid] = true;
     }
@@ -128,10 +132,12 @@ function prepareRun_() {
   var formJobs = jobs.length;
 
   if (c.RUN_SWEEP) {
-    var sweep = [];
+    // A second run the same day (started by hand, or after a failure) does not queue the sweep again:
+    // a property that already has an e-mail created today is skipped
+    var sweep = [], today = outboxToday_();
     data.properties.forEach(function (p) {
       var pid = String(p.property_id);
-      if (seen[pid] || !p.portal_ad_id || p.portal_state !== 'active') return;   // only live listings, and not twice the same day
+      if (seen[pid] || today[pid] || !p.portal_ad_id || p.portal_state !== 'active') return;   // only live listings, and not twice the same day
       var days = daysWithoutLead_(p, idx.leads[pid]);
       if (sweepDue_(days)) sweep.push({ kind: 'sweep', propertyId: pid, lang: parseLang_(p.lang), days: days });
     });
@@ -147,16 +153,33 @@ function prepareRun_() {
   if (marks.length) marks.forEach(function (mk) { sh.getRange(mk[0], H.status + 1).setValue(mk[1]); });
 }
 
-/** Request rows that already have an e-mail in the outbox (queued, being sent or sent). */
+/** Requests that already have an e-mail in the outbox (queued, being sent or sent), by form timestamp and by row. */
 function outboxRequestRows_() {
-  var c = getConfig_(), out = {};
+  var out = { ts: {}, row: {} };
+  outboxRows_().forEach(function (o) {
+    if (o.status === 'ERROR') return;
+    if (o.request_ts !== '' && o.request_ts !== undefined) out.ts[String(o.request_ts)] = true;
+    if (o.request_row !== '' && o.request_row !== undefined) out.row[Number(o.request_row)] = true;
+  });
+  return out;
+}
+
+/** Properties with an e-mail created today (any status but ERROR). */
+function outboxToday_() {
+  var today = isoDate_(todayMs_()), out = {};
+  outboxRows_().forEach(function (o) { if (String(o.created_at) === today && o.status !== 'ERROR') out[String(o.property_id)] = true; });
+  return out;
+}
+
+/** Outbox rows as objects; an empty list when there is no outbox yet. */
+function outboxRows_() {
+  var c = getConfig_();
   try {
     var sh = SpreadsheetApp.openById(c.QUEUE_SHEET_ID).getSheetByName(c.QUEUE_TAB);
-    if (!sh || sh.getLastRow() < 2) return out;
-    var v = sh.getDataRange().getValues(), h = v[0], iRow = h.indexOf('request_row'), iSt = h.indexOf('status');
-    for (var r = 1; r < v.length; r++) if (v[r][iRow] !== '' && String(v[r][iSt]) !== 'ERROR') out[Number(v[r][iRow])] = true;
-  } catch (e) { log_('WARN  Outbox not readable: ' + e.message); }
-  return out;
+    if (!sh || sh.getLastRow() < 2) return [];
+    var v = sh.getDataRange().getValues(), h = v[0];
+    return v.slice(1).map(function (row) { var o = {}; h.forEach(function (k, i) { o[k] = row[i]; }); o.status = String(o.status); return o; });
+  } catch (e) { log_('WARN  Outbox not readable: ' + e.message); return []; }
 }
 
 /** The day's data: from the Drive cache when an earlier batch already loaded it. */
@@ -193,13 +216,13 @@ function processBatch_(t0) {
       var file = folder.createFile(reportFileName_(m), renderReport_(m), MimeType.HTML);
       var mail = buildEmail_(m, job);
       rows.push([st.runId, isoDate_(todayMs_()), 'PENDING', job.kind, m.id, m.lang, mail.to, mail.cc, mail.bcc, mail.subject,
-                 mail.html, file.getId(), file.getName(), file.getUrl(), m.price.published ? 'yes' : 'no', job.row || '', '', '', '']);
+                 mail.html, file.getId(), file.getName(), file.getUrl(), m.price.published ? 'yes' : 'no', job.row || '', '', '', '', job.ts || '', '', 0]);
       st.reports++;
       if (!m.price.published) st.notPublished++;
       log_('OK    ' + job.kind + ' ' + m.id + ' (' + m.lang + ')' + (m.price.published ? '' : ' · price not published'));
     } catch (e) {
       st.errors++;
-      rows.push([st.runId, isoDate_(todayMs_()), 'ERROR', job.kind, job.propertyId, job.lang, '', '', '', '', '', '', '', '', '', job.row || '', '', String(e && e.message || e), '']);
+      rows.push([st.runId, isoDate_(todayMs_()), 'ERROR', job.kind, job.propertyId, job.lang, '', '', '', '', '', '', '', '', '', job.row || '', '', String(e && e.message || e), '', job.ts || '', '', 0]);
       log_('ERROR ' + job.propertyId + ': ' + (e && e.message || e));
     }
     // One row and one saved cursor per report: a stopped execution never queues the same e-mail twice
@@ -245,6 +268,8 @@ function notifyN8n_(st) {
   if (!c.N8N_WEBHOOK_URL) { log_('INFO  No webhook configured: the n8n schedule will send the batch'); return; }
   // The token travels in a header: never over plain http
   if (!/^https:\/\//i.test(String(c.N8N_WEBHOOK_URL))) { log_('WARN  N8N_WEBHOOK_URL must start with https://: webhook not called, the schedule will send the batch'); return; }
+  // Without a token n8n (header auth) would refuse the call anyway: say why instead of sending an empty header
+  if (!String(c.N8N_WEBHOOK_TOKEN || '').trim()) { log_('WARN  N8N_WEBHOOK_TOKEN is empty (set it in Script Properties): webhook not called, the schedule will send the batch'); return; }
   try {
     var res = UrlFetchApp.fetch(c.N8N_WEBHOOK_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, followRedirects: false,
       headers: { 'X-Webhook-Token': c.N8N_WEBHOOK_TOKEN }, payload: JSON.stringify({ batch_id: st.runId, reports: st.reports }) });
@@ -260,31 +285,39 @@ function notifyN8n_(st) {
  * _data.json cache) are touched, never a folder someone made by hand.
  */
 function purgeOldFolders_() {
-  var c = getConfig_(), limit = todayMs_() - c.RETENTION_DAYS * DAY_MS, it = DriveApp.getFolderById(c.REPORTS_FOLDER_ID).getFolders(), n = 0;
+  var c = getConfig_(), limit = todayMs_() - c.RETENTION_DAYS * DAY_MS, it = DriveApp.getFolderById(c.REPORTS_FOLDER_ID).getFolders();
+  var deleted = 0, binned = 0;
+  // DELETE_PERMANENTLY needs the Drive advanced service (declared in appsscript.json). Without it the folders still
+  // go to the bin, and the log says so: it never reports a permanent deletion that did not happen.
+  var permanent = !!c.DELETE_PERMANENTLY && typeof Drive !== 'undefined' && !!(Drive.Files && Drive.Files.remove);
+  if (c.DELETE_PERMANENTLY && !permanent) log_('WARN  DELETE_PERMANENTLY is on but the Drive advanced service is not enabled: old folders go to the Drive bin instead');
   while (it.hasNext()) {
     var f = it.next(), d = parseDate_(f.getName());
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f.getName()) || !(d < limit) || !f.getFilesByName('_data.json').hasNext()) continue;
     try {
-      if (c.DELETE_PERMANENTLY && typeof Drive !== 'undefined' && Drive.Files && Drive.Files.remove) Drive.Files.remove(f.getId());
-      else f.setTrashed(true);
-      n++;
+      if (permanent) { Drive.Files.remove(f.getId()); deleted++; }
+      else { f.setTrashed(true); binned++; }
     } catch (e) { log_('WARN  Could not delete folder ' + f.getName() + ': ' + e.message); }
   }
-  if (n) log_('INFO  ' + n + ' folder(s) older than ' + c.RETENTION_DAYS + ' days ' + (c.DELETE_PERMANENTLY ? 'deleted' : 'moved to the Drive bin'));
+  if (deleted) log_('INFO  ' + deleted + ' folder(s) older than ' + c.RETENTION_DAYS + ' days deleted permanently');
+  if (binned) log_('INFO  ' + binned + ' folder(s) older than ' + c.RETENTION_DAYS + ' days moved to the Drive bin');
 }
 
-/** SENT outbox rows older than OUTBOX_KEEP_DAYS keep the audit trail (batch, dates, property, status) and lose the personal data. */
+/**
+ * Outbox rows older than OUTBOX_KEEP_DAYS that are finished (SENT or ERROR) or abandoned (SENDING: n8n stopped half-way)
+ * keep the audit trail (batch, dates, property, status) and lose the personal data. PENDING rows are left alone.
+ */
 function purgeOutbox_() {
   var c = getConfig_(), sh = SpreadsheetApp.openById(c.QUEUE_SHEET_ID).getSheetByName(c.QUEUE_TAB);
   if (!sh || sh.getLastRow() < 2 || !(c.OUTBOX_KEEP_DAYS > 0)) return;
   var v = sh.getDataRange().getValues(), h = v[0], limit = todayMs_() - c.OUTBOX_KEEP_DAYS * DAY_MS, n = 0;
   var blank = ['to', 'cc', 'bcc', 'subject', 'body_html', 'file_url'].map(function (k) { return h.indexOf(k); }).filter(function (i) { return i >= 0; });
   for (var r = 1; r < v.length; r++) {
-    if (String(v[r][h.indexOf('status')]) !== 'SENT' || !(parseDate_(v[r][h.indexOf('created_at')]) < limit)) continue;
+    if (!/^(SENT|ERROR|SENDING)$/.test(String(v[r][h.indexOf('status')])) || !(parseDate_(v[r][h.indexOf('created_at')]) < limit)) continue;
     if (!blank.some(function (i) { return v[r][i] !== ''; })) continue;
     blank.forEach(function (i) { sh.getRange(r + 1, i + 1).setValue(''); }); n++;
   }
-  if (n) log_('INFO  ' + n + ' sent e-mail(s) older than ' + c.OUTBOX_KEEP_DAYS + ' days blanked in the outbox');
+  if (n) log_('INFO  ' + n + ' e-mail(s) older than ' + c.OUTBOX_KEEP_DAYS + ' days blanked in the outbox');
 }
 
 /** 'yyyy-MM-dd HH:mm:ss' in the office's time zone. With FIXED_NOW the clock is already the office's wall clock. */
@@ -356,19 +389,27 @@ function sheet_(spreadsheetId, tab, headers) {
   if (!sh) {
     if (!headers) throw new Error('Missing tab: ' + tab);
     sh = ss.insertSheet(tab); sh.appendRow(headers); sh.setFrozenRows(1);
+  } else if (headers && sh.getLastColumn() < headers.length) {
+    // An outbox made by an older version: the new columns are added at the end, the existing ones never move
+    var have = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0];
+    if (headers.slice(0, have.length).every(function (h, i) { return h === have[i]; })) sh.getRange(1, have.length + 1, 1, headers.length - have.length).setValues([headers.slice(have.length)]);
+    else throw new Error('Tab ' + tab + ': unexpected columns, expected ' + headers.join(', '));
   }
   return sh;
 }
 
 /** Form header -> column index. Accepts the usual variants of each column name. */
 function headerIndex_(row) {
-  var norm = row.map(function (h) { return String(h).toLowerCase().replace(/[^a-z]/g, ''); }), H = {};
+  // Accents dropped first, so the Spanish headers of Google Forms ("Dirección de correo electrónico") match too
+  var norm = row.map(function (h) { return String(h).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, ''); }), H = {};
   var want = { status: ['status'], property_id: ['propertyid', 'property', 'reference'], language: ['language', 'reportlanguage'],
-               agent_email: ['agentemail', 'emailaddress', 'email'] };
+               // The address Google Forms verifies ("Email address", collected from the signed-in account) wins over one typed in a question
+               agent_email: ['emailaddress', 'direcciondecorreoelectronico', 'agentemail', 'email', 'correoelectronico'], timestamp: ['timestamp', 'marcatemporal'] };
+  var optional = { timestamp: true };
   Object.keys(want).forEach(function (k) {
     H[k] = -1;
     for (var i = 0; i < want[k].length && H[k] < 0; i++) H[k] = norm.indexOf(want[k][i]);
-    if (H[k] < 0) throw new Error('Request form: column not found: ' + k);
+    if (H[k] < 0 && !optional[k]) throw new Error('Request form: column not found: ' + k);
   });
   return H;
 }

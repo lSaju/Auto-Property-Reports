@@ -65,10 +65,11 @@ function sql_(name) {
 }
 
 /** Runs a query and returns {rows: [{col: value}], bytes}. Numbers and booleans are typed from the schema. */
-function bqQuery_(sql) {
+function bqQuery_(sql, maxBytes) {
   var c = getConfig_(), project = c.BQ_PROJECT;
   // maximumBytesBilled: a wrong query (a missing filter, a table that grew) fails at no cost instead of billing a full scan
-  var res = BigQuery.Jobs.query({ query: sql, useLegacySql: false, timeoutMs: 120000, maximumBytesBilled: String(c.BQ_MAX_BYTES_BILLED) }, project);
+  var limit = maxBytes > 0 ? Math.floor(maxBytes) : Number(c.BQ_MAX_BYTES_BILLED);
+  var res = BigQuery.Jobs.query({ query: sql, useLegacySql: false, timeoutMs: 120000, maximumBytesBilled: String(limit) }, project);
   var jobId = res.jobReference.jobId, location = res.jobReference.location;
   while (!res.jobComplete) {
     Utilities.sleep(1000);
@@ -90,5 +91,6 @@ function bqQuery_(sql) {
     if (!page.pageToken) break;
     page = BigQuery.Jobs.getQueryResults(project, jobId, { pageToken: page.pageToken, location: location });
   }
-  return { rows: rows, bytes: Number(res.totalBytesProcessed || 0) };
+  // Billed bytes (BigQuery rounds each query up to 10 MB) are what the budget counts; processed bytes when not reported
+  return { rows: rows, bytes: Number(res.totalBytesBilled || res.totalBytesProcessed || 0) };
 }

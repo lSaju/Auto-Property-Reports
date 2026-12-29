@@ -516,19 +516,23 @@ function renderClient(html, { hash = '', width = 1000, storage = {} } = {}) {
       assert.match(page, /class="mid" style="left:38\.9%"/, '"In line" under the fourth segment');
     }
   });
-  test('scenarios: market price always shown, competitive price 3-7 % below it, "top of the range" only above it', () => {
-    for (const m of pub.slice(0, 60)) {
+  test('scenarios: market and current price always shown; competitive 2-7 % below the market and below the asking price; upper price only between them', () => {
+    let quicks = 0;
+    for (const m of pub) {
       const es = G.buildReportModel_(m.id, idx, { lang: 'es' }), page = renderClient(G.renderReport_(es));
       const scen = page.slice(page.indexOf('class="tbl-wrap scen"'), page.indexOf('</table>', page.indexOf('class="tbl-wrap scen"')));
-      const rows = [...scen.matchAll(/<th scope="row" class="l">([^<]+)<\/th><td><b>([\d.]+) €/g)].map(x => ({ name: x[1], price: +x[2].replace(/\./g, '') }));
-      const market = rows.find(r => /^Precio de mercado/.test(r.name)), quick = rows.find(r => /^Precio competitivo|^Venta rápida/.test(r.name)) || rows[rows.length - 1];
+      const rows = [...scen.matchAll(/<th scope="row" class="l">([^<]+)<\/th><td><b>([\d.]+)\u00a0€/g)].map(x => ({ name: x[1], price: +x[2].replace(/\./g, '') }));
+      const market = rows.find(r => /^Precio de mercado/.test(r.name)), quick = rows.find(r => /^Precio competitivo/.test(r.name));
       assert.ok(market, m.id + ': market row');
       assert.ok(rows.some(r => /Precio actual|precio actual/.test(r.name)), m.id + ': current row');
-      const mk = es.price.referenceExact * es.property.area;
-      if (quick !== market) assert.ok(quick.price <= mk * 0.97 + 1 && quick.price >= mk * 0.93 - 5000, m.id + ' competitive ' + (quick.price / mk - 1));
-      const high = rows.find(r => /^Parte alta/.test(r.name));
-      if (high) assert.ok(high.price > market.price, m.id + ': top of the range above the market price');
+      const mk = es.price.referenceExact * es.property.area, cur = es.property.price;
+      if (quick) { quicks++; const d = es.property.area * 0 + quick.price / mk - 1; assert.ok(d >= -0.07 && d < -0.02 + 1e-9, m.id + ' competitive ' + d); assert.ok(quick.price < cur, m.id + ': competitive below the asking price'); }
+      else assert.ok(es.price.tier <= 4, m.id + ': overpriced homes always get a competitive price');
+      const high = rows.find(r => /^Precio alto de mercado/.test(r.name));
+      if (high) { assert.ok(high.price > market.price && high.price < cur, m.id + ': upper price between the market and the asking price'); assert.ok(high.price / mk - 1 >= 0.015, m.id + ' upper price "in line"'); }
+      assert.doesNotMatch(scen, />ninguna</, m.id + ': never "pide más que ninguna"');
     }
+    assert.ok(quicks >= 80, 'competitive rows ' + quicks);
   });
   test('recommendations follow the situation (publish, below market, silent, overpriced)', () => {
     for (const m of models) {
@@ -649,7 +653,7 @@ function renderClient(html, { hash = '', width = 1000, storage = {} } = {}) {
   test('webhook: only https, and a non-2xx answer is a warning', () => {
     const H = fresh({ config: { N8N_WEBHOOK_URL: 'http://n8n.example/webhook/reports' } }); H.LOG_LINES_.length = 0; runDaily(H);
     assert.equal(H.__SHIM.fetches.length, 0); assert.ok(H.LOG_LINES_.some(l => /must start with https/.test(l)));
-    const K = fresh({ config: { N8N_WEBHOOK_URL: 'https://n8n.example/webhook/reports' } }); K.UrlFetchApp.fetch = () => ({ getResponseCode: () => 403 });
+    const K = fresh({ config: { N8N_WEBHOOK_URL: 'https://n8n.example/webhook/reports', N8N_WEBHOOK_TOKEN: 't' } }); K.UrlFetchApp.fetch = () => ({ getResponseCode: () => 403 });
     K.LOG_LINES_.length = 0; runDaily(K); assert.ok(K.LOG_LINES_.some(l => /^WARN  n8n webhook answered HTTP 403/.test(l)));
   });
   test('secrets: Script Properties take precedence over the config file', () => {
@@ -675,6 +679,347 @@ function renderClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     assert.equal(wf.settings.timezone, 'Europe/Madrid');
   });
 }
+
+/* ====================================================================== 10. BETA ROUND 2 */
+/** Like renderClient, but keeps the page's event handlers so a test can click buttons and tick boxes. */
+function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
+  const json = html.match(/<script type="application\/json" id="report-data">([\s\S]*?)<\/script>/)[1];
+  const js = html.match(/<script>([\s\S]*?)<\/script><\/body>/)[1];
+  const els = {}, on = {}, attrs = {};
+  const el = () => ({ style: {}, innerHTML: '', textContent: '', firstChild: null, setAttribute(k, v) { attrs[k] = v; }, getAttribute() { return null; }, focus() {} });
+  const doc = {
+    getElementById: k => k === 'report-data' ? { textContent: json } : (els[k] = els[k] || el()),
+    createElement: () => el(), querySelectorAll: () => [], querySelector: () => null, addEventListener(t, f) { (on[t] = on[t] || []).push(f); }, activeElement: null,
+    body: { appendChild() {}, classList: { contains: () => false, add() {}, remove() {} } }, documentElement: {}, title: ''
+  };
+  const ls = { ...storage, getItem(k) { return k in this ? this[k] : null; }, setItem(k, v) { this[k] = String(v); }, removeItem(k) { delete this[k]; } };
+  const loc = { hash, search: '' }, won = {};
+  const win = { innerWidth: width, innerHeight: 800, addEventListener(t, f) { (won[t] = won[t] || []).push(f); }, print() {} };
+  vm.runInNewContext(js, { document: doc, window: win, localStorage: ls, location: loc, setTimeout, clearTimeout, JSON, Math, String, Object, Array, Date });
+  const button = data => ({ closest: s => s === 'button' ? { dataset: data } : null });
+  return {
+    html: () => els.app.innerHTML, attrs, loc, won,
+    click: data => on.click.forEach(f => f({ target: button(data) })),
+    tick: (i, checked) => on.change.forEach(f => f({ target: { matches: () => true, dataset: { i: String(i) }, checked } }))
+  };
+}
+{
+  const G = fresh();
+  const idx = G.indexData_(G.loadDailyData_());
+  const ids = G.SAMPLE_DATA.properties.map(p => p.property_id);
+  const models = ids.map(id => G.buildReportModel_(id, idx, {}));
+  const pub = models.filter(m => m.price.published), held = models.filter(m => !m.price.published);
+  const styles = readFileSync(new URL('../src/ReportStyles.html', import.meta.url), 'utf8');
+  const client = readFileSync(new URL('../src/ReportClient.html', import.meta.url), 'utf8');
+  const all = m => JSON.stringify(m.texts);
+
+  test('mobile: the hidden weight labels stay inside their scrolling table, the scenarios table is never cut, its first column is not the checkbox one', () => {
+    assert.match(styles, /\.tbl-wrap\{position:relative;/);
+    assert.match(styles, /\.tbl-wrap\.scen\{max-height:none\}/);
+    assert.match(styles, /\.tbl-wrap:not\(\.ro\):not\(\.scen\) th:first-child/);
+    assert.match(styles, /\.scale \.long\{display:none\}\.scale \.short\{display:inline\}/, 'short scale labels on phones');
+    assert.match(client, /function pageW\(\) \{ var d = document\.documentElement; return \(d && d\.clientWidth\)/, 'narrow drawing from the page width, not innerWidth');
+  });
+  test('print: recommendation and map never split, interactive hints hidden, the scenarios note kept, the FAQ restored after printing', () => {
+    const pr = styles.slice(styles.indexOf('@media print'));
+    assert.match(pr, /\.advice/); assert.match(pr, /\.mapbox/); assert.match(pr, /\.screen-only\{display:none!important\}|\.screen-only\{display:none/);
+    assert.doesNotMatch(pr, /,\.hint,/, 'the scenarios footnote prints');
+    assert.match(client, /afterprint/);
+    const page = renderClient(G.renderReport_(pub[0]));
+    assert.match(page, /<details class="screen-only">/, 'the simulator question is not printed');
+    assert.match(page, /<span class="screen-only"> (Select a dot|Seleccione un punto)/, 'the "select a dot" sentence is not printed');
+  });
+  test('withheld price: no adjusted price or weight per home leaves the server, no such columns, one reason everywhere', () => {
+    assert.ok(held.length >= 3);
+    for (const m of held) {
+      const page = renderClient(G.renderReport_(m)), data = JSON.parse(G.renderReport_(m).match(/id="report-data">([\s\S]*?)<\/script>/)[1]).model;
+      if (data.comparables) for (const r of data.comparables.rows) { assert.equal(r.j, null, m.id); assert.equal(r.w, null, m.id); }
+      assert.doesNotMatch(page, /€\/m² adjusted|Weight in the calculation|Market range|Rango de mercado/, m.id);
+      const reason = G.tr_(m.price.reason, 'en');
+      for (const t of [m.texts.en.recommendation, m.texts.en.price, m.texts.en.plan[0]]) assert.ok(t.includes(reason), m.id + ': ' + t);
+      assert.doesNotMatch(all(m), /not enough comparable homes|no hay suficientes viviendas comparables/, m.id + ': no second reason');
+      const mail = G.buildEmail_(m, { kind: 'sweep' });
+      assert.doesNotMatch(mail.html, /Untick comparables|desmárcala/, m.id + ': e-mail how-to without the simulator');
+    }
+  });
+  test('distances: withdrawn homes to 100 m, homes for sale to 10 m', () => {
+    for (const m of models) if (m.comparables) for (const r of m.comparables.rows) assert.equal(r.d % (r.s ? 10 : 100), 0, m.id + ' ' + r.d);
+  });
+  test('texts: no "upper part of the range" when the price is already inside it, no nested brackets, no "more visible" for premium listings', () => {
+    for (const m of models) {
+      const t = all(m);
+      if (m.price.published && m.price.unitExact <= m.price.p75) assert.doesNotMatch(t, /upper part of the market range|parte alta del rango/, m.id);
+      assert.doesNotMatch(t, /\([^)]*\(/, m.id + ': nested brackets');
+      assert.doesNotMatch(t, /aparece arriba|near the top of the results/, m.id);
+      if (m.visibility.published && m.visibility.package !== 'regular') assert.doesNotMatch(t, /more visible listing|anuncio más visible|featured package|paquete destacado/, m.id);
+      const keys = m.plan.map(s => s.k);
+      if (keys.includes('visibility')) assert.ok(!keys.includes('presentation'), m.id + ': one visibility step');
+      if (m.leads.daysSinceLast !== null && m.leads.daysSinceLast < 14) assert.ok(!keys.some(k => /^presentation/.test(k)), m.id + ': recent interest, no new presentation');
+    }
+  });
+  test('price advice agrees with itself: below-market price is not a strength, silent homes priced near the market are not told to review the price', () => {
+    for (const m of pub) {
+      if (m.price.tier <= 2) assert.ok(!m.strengths.includes('priceCompetitive'), m.id);
+      if (m.leads.daysSinceLast >= 20 && m.price.tier <= 5) assert.doesNotMatch(m.texts.es.leads, /revisar precio/, m.id);
+      if (m.price.tier === 5 && m.closings.margin !== null && 100 * m.price.deviation > m.closings.margin) {
+        assert.doesNotMatch(m.texts.en.price + m.texts.en.recommendation, /within the usual negotiation margin/, m.id);
+        assert.match(m.texts.en.price, /negotiation margin in the area/, m.id);
+      }
+    }
+  });
+  test('proposed price: at least 3 % below the asking price; the e-mail proposes exactly the report\'s figure and never a second price', () => {
+    let proposals = 0;
+    for (const m of pub) {
+      if (m.price.target) assert.ok((m.property.price - m.price.target) / m.property.price >= 0.03 - 1e-9, m.id);
+      const mail = G.buildEmail_(m, { kind: 'sweep' }), txt = mail.html.replace(/<[^>]+>/g, ' ');
+      if (m.price.tier >= 6 && m.price.target) {
+        proposals++;
+        assert.ok(txt.includes(G.fmtInt_(m.price.target, m.lang)), m.id + ': proposal in the e-mail');
+        assert.ok(m.texts[m.lang].recommendation.includes(G.fmtInt_(m.price.target, m.lang)) || m.texts[m.lang].plan[0].includes(G.fmtInt_(m.price.target, m.lang)), m.id + ': same figure in the report');
+        assert.doesNotMatch(txt, /appear to buyers searching “up to [\d,]+ €”|aparecería también para los compradores que buscan «hasta [\d.]+ €»/, m.id + ': no second price');
+      }
+      assert.doesNotMatch(txt, /working: [^.]*: /, m.id + ': no double colon');
+    }
+    assert.ok(proposals >= 30, 'proposals ' + proposals);
+  });
+  test('wording round 2: Spanish agreement, "views" vs "viewings", "withdrawn" not "sold", shares add up', () => {
+    for (const m of models) {
+      const t = all(m);
+      assert.doesNotMatch(t, /\b1 (retiradas|viviendas|contactos|similar homes)\b/, m.id);
+      assert.doesNotMatch(t, /vendidas recientemente|recently sold/, m.id);
+      assert.doesNotMatch(t, /visitas online/, m.id);
+      assert.doesNotMatch(t, /desde (Otros|Nuestra)|from (Other|Our) /, m.id + ': source in lower case mid-sentence');
+      const s = m.leads.bySource.map(x => x.pct), eq = m.leads.bySource.every(x => x.n === m.leads.bySource[0].n);
+      // Exactly 100 whenever whole or one-decimal shares can add up with equal counts kept equal; otherwise within one point
+      if (s.length) assert.ok(eq || Math.abs(s.reduce((a, b) => a + b, 0) - 100) <= 1, m.id + ' shares ' + s);
+      if (!m.property.published) assert.doesNotMatch(m.texts.es.agent, /se puso a la venta/, m.id);
+    }
+    const es = G.REPORT_UI.es;
+    assert.equal(es.wViews, 'Visualizaciones'); assert.match(es.d4, /retiradas recientemente/); assert.equal(es.scMoreNone, '0 de cada 10');
+  });
+  test('client: nothing selected shows no verdict; one home is "indicative", not a range; fewer than 8 homes means low reliability', () => {
+    const es = G.buildReportModel_('BH-1043', idx, { lang: 'es' }), c = liveClient(G.renderReport_(es));
+    c.click({ act: 'none' });
+    const none = c.html(), adv = none.slice(none.indexOf('class="advice"'), none.indexOf('</section>', none.indexOf('class="advice"')));
+    assert.match(adv, /Seleccione al menos una vivienda similar en la sección 5/); assert.doesNotMatch(adv, /por encima|ajustarlo/);
+    c.tick(0, true);
+    const one = c.html();
+    assert.match(one, /Solo hay una vivienda similar seleccionada/); assert.doesNotMatch(one, /1 viviendas/);
+    for (let i = 1; i < 4; i++) c.tick(i, true);
+    const few = c.html();
+    assert.match(few, /La fiabilidad de esta estimación es baja: se basa en 4 viviendas/); assert.match(few, /Con menos de 8 viviendas seleccionadas/);
+    assert.match(few, /frente a las \d+ viviendas del informe/, 'the change against the full selection is shown');
+  });
+  test('client: "pide más que" is weighted, so the market price sits near the middle; competitive and upper prices bracket it', () => {
+    for (const m of pub.slice(0, 40)) {
+      const page = renderClient(G.renderReport_(G.buildReportModel_(m.id, idx, { lang: 'en' })));
+      const row = page.match(/<th scope="row" class="l">Market price[^<]*<\/th>[\s\S]*?<\/tr>/);
+      const k = row && row[0].match(/(\d+) of 10 similar/);
+      if (k) assert.ok(+k[1] >= 3 && +k[1] <= 7, m.id + ' market price asks more than ' + k[1] + ' of 10');
+    }
+  });
+  test('client: edits mark only their own language; #edit added later shows the button; the slider value is read in the page\'s typography', () => {
+    const m = G.buildReportModel_('BH-1043', idx, { lang: 'en' }), html = G.renderReport_(m);
+    const ls = JSON.parse(html.match(/id="report-data">([\s\S]*?)<\/script>/)[1]).model;
+    const h = s => { let x = 5381; for (let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0; return (x >>> 0).toString(16); };
+    const key = 'brisa-report:' + ls.id + ':' + ls.generatedOn + ':' + h(JSON.stringify(ls.texts)) + ':edit:es:intro';
+    assert.doesNotMatch(renderClient(html, { storage: { [key]: 'Texto' } }), /edited-note/, 'a Spanish edit does not mark the English copy');
+    const c = liveClient(html);
+    assert.doesNotMatch(c.html(), /data-act="edit"/);
+    c.loc.hash = '#edit'; c.won.hashchange.forEach(f => f());
+    assert.match(c.html(), /data-act="edit"/);
+    assert.match(c.attrs['aria-valuetext'], /^€[\d,]+, \+[\d.]+%, /);
+  });
+  test('client: map dots are one tab stop with arrow keys, at least 24 px to tap; numbers never break from their unit', () => {
+    const page = renderClient(G.renderReport_(pub[0]));
+    assert.equal((page.match(/class="dot"[^>]*tabindex="0"/g) || []).length, 1);
+    assert.equal((page.match(/<rect class="b" tabindex="0"/g) || []).length, 1);
+    assert.doesNotMatch(page, /\d (€|%)</, 'no breaking space before a unit');
+    assert.match(client, /Math\.max\(rr, 12 \* ms\)/);
+  });
+  test('demo build: no hard-coded reason for withheld prices', () => {
+    const b = readFileSync(new URL('../tools/build-demo.mjs', import.meta.url), 'utf8');
+    assert.doesNotMatch(b, /'not enough comparable homes'/);
+  });
+}
+
+/* ====================================================================== 11. BETA ROUND 2: PIPELINE AND n8n */
+{
+  const G = fresh();
+  test('form: the verified "Email address" column wins over a typed agent e-mail; the timestamp column is found', () => {
+    const H = G.headerIndex_(['Timestamp', 'Email address', 'Status', 'Agent email', 'Property ID', 'Language']);
+    assert.equal(H.agent_email, 1); assert.equal(H.timestamp, 0);
+    const H2 = G.headerIndex_(['Status', 'Agent email', 'Property ID', 'Language']);
+    assert.equal(H2.agent_email, 1); assert.equal(H2.timestamp, -1, 'no timestamp column: optional');
+    const H3 = G.headerIndex_(['Marca temporal', 'Dirección de correo electrónico', 'Status', 'Agent email', 'Property ID', 'Language']);
+    assert.equal(H3.agent_email, 1, 'Spanish Google Forms header'); assert.equal(H3.timestamp, 0);
+  });
+  test('pipeline: a second run the same day does not queue the sweep again', () => {
+    const S = fresh(); runDaily(S);
+    const first = tabObjects(S, 'sheet-outbox', 'Outbox').length;
+    assert.ok(tabObjects(S, 'sheet-outbox', 'Outbox').some(r => r.kind === 'sweep'));
+    S.LOG_LINES_.length = 0; runDaily(S);
+    assert.equal(tabObjects(S, 'sheet-outbox', 'Outbox').length, first);
+    assert.ok(S.LOG_LINES_.some(l => /0 form requests \+ 0 sweep reports/.test(l)), S.LOG_LINES_.join('\n'));
+  });
+  test('requests are known by their form timestamp: sorting the sheet does not make a run retry or lose them', () => {
+    const S = fresh(); runDaily(S);
+    const out = tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form');
+    assert.ok(out.length && out.every(r => /^2026-\d\d-\d\d \d\d:\d\d/.test(String(r.request_ts))), 'request_ts written');
+    const sh = S.SpreadsheetApp.openById('sheet-requests').getSheetByName('Requests');
+    const body = sh._rows.splice(1); body.reverse(); sh._rows.push(...body);   // someone sorts the sheet newest first
+    S.LOG_LINES_.length = 0; runDaily(S);
+    assert.ok(!S.LOG_LINES_.some(l => /left "In queue"/.test(l)), 'nothing retried');
+    assert.equal(tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form').length, out.length);
+  });
+  test('outbox made by an older version: the new columns are added at the end, old rows untouched', () => {
+    const S = fresh(), old = G.OUTBOX_HEADERS.slice(0, 19);
+    const sh = S.SpreadsheetApp.openById('sheet-outbox').insertSheet('Outbox');
+    sh.appendRow(old); sh.appendRow(old.map((h, i) => (h === 'status' ? 'SENT' : h === 'created_at' ? '2026-12-01' : 'x' + i)));
+    runDaily(S);
+    assert.deepEqual(sh._rows[0], G.OUTBOX_HEADERS.slice());
+    assert.equal(sh._rows[1][0], 'x0');
+    assert.ok(tabObjects(S, 'sheet-outbox', 'Outbox').length > 2);
+  });
+  test('DELETE_PERMANENTLY: deletes through the Drive service when enabled; without it, bin and an honest warning', () => {
+    const mk = () => { const X = fresh({ config: { DELETE_PERMANENTLY: true } }); X.DriveApp.getFolderById(X.ROOT_FOLDER_ID).createFolder('2026-11-01').createFile('_data.json', '{}'); X.LOG_LINES_.length = 0; return X; };
+    const A = mk(); runDaily(A);
+    assert.ok(A.LOG_LINES_.some(l => /^WARN  DELETE_PERMANENTLY is on but the Drive advanced service is not enabled/.test(l)));
+    assert.ok(A.LOG_LINES_.some(l => /1 folder\(s\) older than 7 days moved to the Drive bin/.test(l)));
+    assert.ok(!A.LOG_LINES_.some(l => /deleted permanently/.test(l)));
+    const B = mk(), removed = []; B.Drive = { Files: { remove: id => removed.push(id) } }; runDaily(B);
+    assert.equal(removed.length, 1); assert.ok(B.LOG_LINES_.some(l => /1 folder\(s\) older than 7 days deleted permanently/.test(l)));
+    const man = JSON.parse(readFileSync(new URL('../src/appsscript.json', import.meta.url), 'utf8'));
+    assert.ok(man.dependencies.enabledAdvancedServices.some(s => s.userSymbol === 'Drive' && s.version === 'v3'), 'Drive service declared');
+  });
+  test('outbox clean-up: old SENT, ERROR and abandoned SENDING rows lose personal data; PENDING rows are left alone', () => {
+    const O = fresh(); runDaily(O);
+    const sh = O.SpreadsheetApp.openById('sheet-outbox').getSheetByName('Outbox'), h = sh._rows[0];
+    ['SENT', 'ERROR', 'SENDING', 'PENDING'].forEach((s, i) => { sh._rows[i + 1][h.indexOf('status')] = s; sh._rows[i + 1][h.indexOf('created_at')] = '2026-10-01'; sh._rows[i + 1][h.indexOf('to')] = 'a@brisahomes.example'; });
+    O.purgeOutbox_();
+    const r = tabObjects(O, 'sheet-outbox', 'Outbox');
+    assert.deepEqual(r.slice(0, 4).map(x => x.to), ['', '', '', 'a@brisahomes.example']);
+  });
+  test('webhook: an empty token is a warning and no call (n8n would refuse it anyway)', () => {
+    const W = fresh({ config: { N8N_WEBHOOK_URL: 'https://n8n.example/webhook/reports' } }); W.LOG_LINES_.length = 0; runDaily(W);
+    assert.equal(W.__SHIM.fetches.length, 0);
+    assert.ok(W.LOG_LINES_.some(l => /^WARN  N8N_WEBHOOK_TOKEN is empty/.test(l)));
+  });
+  test('listing links: the portal URL comes from LISTING_URL_PATTERN; without a pattern, the feed\'s own (safe) URL', () => {
+    const L = fresh();
+    L.setConfig_({ LISTING_URL_PATTERN: 'https://www.portal-real.example/ad/{id}/' });
+    assert.equal(L.listingUrl_({ portal_ad_id: '90 1', listing_url: 'https://feed.example/1' }, true), 'https://www.portal-real.example/ad/90%201/');
+    assert.equal(L.listingUrl_({ portal_ad_id: '901', listing_url: 'https://feed.example/1' }, false), 'https://feed.example/1');
+    L.setConfig_({ LISTING_URL_PATTERN: '' });
+    assert.equal(L.listingUrl_({ portal_ad_id: '901', listing_url: 'javascript:alert(1)' }, true), '');
+    assert.doesNotMatch(readFileSync(new URL('../src/Comparables.gs', import.meta.url), 'utf8'), /portal\.example/);
+  });
+  test('BigQuery: each query gets at most what is left of the run budget, and the run stops before going over', () => {
+    const Q = fresh({ config: { DATA_SOURCE: 'bigquery', BQ_MAX_BYTES_BILLED: '20000000000', BQ_MAX_BYTES_PER_RUN: '25000000000' } }), limits = [];
+    Q.BigQuery = { Jobs: { query: req => { limits.push(Number(req.maximumBytesBilled)); return { jobComplete: true, jobReference: {}, schema: { fields: [] }, rows: [], totalBytesBilled: '10000000000' }; } } };
+    assert.throws(() => Q.loadDailyData_(), /BQ_MAX_BYTES_PER_RUN/);
+    assert.deepEqual(limits, [20e9, 15e9, 5e9]);
+  });
+}
+{
+  const wf = JSON.parse(readFileSync(new URL('../n8n/report-mailer.workflow.json', import.meta.url), 'utf8'));
+  const nodeOf = n => wf.nodes.find(x => x.name === n);
+  const next = (n, out = 0) => ((wf.connections[n] || {}).main || [])[out]?.map(x => x.node) || [];
+  const runCode = (name, globals) => vm.runInNewContext('(function(){' + nodeOf(name).parameters.jsCode + '\n})()', globals);
+  test('n8n mailer: every connection points to a node that exists; ids and names are unique', () => {
+    const names = new Set(wf.nodes.map(n => n.name));
+    assert.equal(names.size, wf.nodes.length); assert.equal(new Set(wf.nodes.map(n => n.id)).size, wf.nodes.length);
+    for (const [from, c] of Object.entries(wf.connections)) { assert.ok(names.has(from), from); for (const o of c.main) for (const x of o) assert.ok(names.has(x.node), from + ' -> ' + x.node); }
+  });
+  test('n8n mailer: check, read, claim only if unchanged, pause, read again, send only if still ours', () => {
+    const path = ['Read outbox', 'Rows to send', 'One at a time'];
+    assert.deepEqual(next('Read outbox'), ['Rows to send']); assert.deepEqual(next('Rows to send'), ['One at a time']);
+    let n = next('One at a time', 1)[0];
+    const seen = [];
+    while (n && n !== 'Send with Gmail' && seen.length < 20) { seen.push(n); n = next(n)[0]; }
+    assert.deepEqual(seen, ['Drive file', 'Day folder', 'Check row', 'Row valid?', 'Read before claim', 'Still free?', 'Claim row (SENDING)', 'Let other claims land', 'Read the row again', 'Still ours?', 'Download report']);
+    assert.deepEqual(next('Still free?', 1), ['One at a time'], 'claimed by someone else: skipped');
+    assert.deepEqual(next('Row valid?', 1), ['Mark ERROR']);
+    const claim = nodeOf('Claim row (SENDING)').parameters.columns.value;
+    assert.ok(claim.claimed_at && claim.attempts && /\$execution\.id/.test(claim.claimed_by));
+    assert.ok(path.length);
+  });
+  test('n8n mailer: PENDING rows are sent; SENDING abandoned 30 min is retried once, then flagged stuck', () => {
+    const iso = min => new Date(Date.now() - min * 60000).toISOString();
+    const rows = [{ status: 'PENDING', to: 'a@x' }, { status: 'PENDING', to: '' }, { status: 'SENT', to: 'a@x' },
+      { status: 'SENDING', to: 'a@x', claimed_at: iso(5), attempts: 1 }, { status: 'SENDING', to: 'a@x', claimed_at: iso(45), attempts: 1 },
+      { status: 'SENDING', to: 'a@x', claimed_at: iso(45), attempts: 2 }, { status: 'SENDING', to: 'a@x', claimed_at: '' }];
+    const out = runCode('Rows to send', { $input: { all: () => rows.map(json => ({ json })) }, Date });
+    assert.equal(out.length, 3);
+    assert.deepEqual(JSON.parse(JSON.stringify(out.map(o => [o.json.status, !!o.json.stuck]))), [['PENDING', false], ['SENDING', false], ['SENDING', true]]);
+  });
+  test('n8n mailer: the row check blocks foreign recipients, a missing or binned file and a file outside the reports folder', () => {
+    const row = { to: 'ana@brisahomes.example', cc: '', bcc: '', file_name: 'BH-1043_2026-12-07_es.html', created_at: '2026-12-07' };
+    const ok = { id: 'f', name: row.file_name, parents: ['d'], trashed: false }, day = { id: 'd', name: '2026-12-07', parents: ['REPLACE_WITH_REPORTS_FOLDER_ID'] };
+    const check = (r, file, folder) => runCode('Check row', { $: n => ({ item: { json: n === 'One at a time' ? r : file } }), $json: folder }).json.invalid;
+    assert.equal(check(row, ok, day), '');
+    assert.match(check({ ...row, cc: 'x@gmail.com' }, ok, day), /recipient x@gmail\.com/);
+    assert.match(check(row, { error: { message: '404' } }, {}), /not found in Drive/);
+    assert.match(check(row, { ...ok, trashed: true }, day), /in the bin/);
+    assert.match(check(row, ok, { ...day, parents: ['someone-elses-folder'] }), /not in a day folder of the reports folder/);
+    assert.match(check({ ...row, stuck: true, attempts: 2 }, ok, day), /stuck in SENDING/);
+  });
+  test('n8n mailer: the form request is closed by its timestamp (by row only for older rows); success executions are not stored', () => {
+    assert.deepEqual(nodeOf('Request -> Done').parameters.columns.matchingColumns, ['Timestamp']);
+    assert.deepEqual(next('Known by timestamp?', 1), ['Request -> Done (by row)']);
+    assert.equal(wf.settings.saveDataSuccessExecution, 'none'); assert.equal(wf.settings.saveDataErrorExecution, 'all');
+    assert.match(nodeOf('Note 1').parameters.content, /Error workflow/);
+  });
+  test('n8n alerts: an Error Trigger e-mails the data team, without report contents', () => {
+    const al = JSON.parse(readFileSync(new URL('../n8n/mailer-alerts.workflow.json', import.meta.url), 'utf8'));
+    assert.ok(al.nodes.some(n => n.type === 'n8n-nodes-base.errorTrigger'));
+    const mail = al.nodes.find(n => n.type === 'n8n-nodes-base.gmail').parameters;
+    assert.doesNotMatch(JSON.stringify(mail), /body_html|subject\b.*json\.to/);
+  });
+  test('n8n weekly import: the delete runs once per upload, and a future or very old file date is refused', () => {
+    const wk = JSON.parse(readFileSync(new URL('../n8n/weekly-positioning-import.workflow.json', import.meta.url), 'utf8'));
+    assert.equal(wk.nodes.find(n => n.name === 'Replace this week (delete first)').executeOnce, true);
+    const code = wk.nodes.find(n => n.name === 'Normalise columns').parameters.jsCode;
+    assert.match(code, /is in the future/); assert.match(code, /more than 120 days old/);
+  });
+}
+{
+  const D = fresh().SAMPLE_DATA;
+  test('sample data: lead times are spread over the hour, no lead twice, no identical homes, no views rush on silent listings', () => {
+    assert.ok(new Set(D.leads.map(l => l.created_at.slice(-2))).size > 40, 'minutes vary');
+    const k = D.leads.map(l => l.property_id + l.created_at); assert.equal(new Set(k).size, k.length, 'no duplicate lead');
+    const sig = D.properties.map(p => [p.type, p.area, p.rooms, p.baths, p.asking_price].join('|')); assert.equal(new Set(sig).size, sig.length, 'no identical homes');
+    assert.ok(!D.properties.some(p => p.type === 'flat' && p.area < 120 && p.rooms >= 4), 'a flat under 120 m² has at most 3 bedrooms');
+    const last = {}; for (const l of D.leads) if (!last[l.property_id] || l.created_at > last[l.property_id]) last[l.property_id] = l.created_at;
+    let up = 0, down = 0;
+    for (const p of D.properties.filter(x => x.portal_ad_id)) {
+      const w = D.weekly.filter(x => x.property_id === p.property_id).map(x => x.views), a = w.slice(-4).reduce((s, x) => s + x, 0), b = w.slice(-8, -4).reduce((s, x) => s + x, 0);
+      const silent = (Date.parse(D.generated_for) - Date.parse(last[p.property_id].slice(0, 10))) / 864e5;
+      if (b && silent > 60) assert.ok(a / b < 1.4, p.property_id + ': silent ' + silent + ' days, views +' + Math.round((a / b - 1) * 100) + '%');
+      if (b && a / b < 0.9) down++; else up++;
+    }
+    assert.ok(up >= 0.3 * (up + down), 'not every listing is losing views: ' + up + ' of ' + (up + down) + ' hold or grow');
+  });
+}
+{
+  const idxHtml = readFileSync(new URL('../demo/index.html', import.meta.url), 'utf8');
+  test('demo index: 1200×630 link preview with alt text, e-mail frame without scripts, labelled buttons, card headings', () => {
+    assert.match(idxHtml, /og:image" content="[^"]+\/assets\/og-image\.png"/);
+    assert.match(idxHtml, /og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="[^"]{20,}"/);
+    assert.match(idxHtml, /<iframe id="mail" title="E-mail preview" sandbox="allow-same-origin">/);
+    assert.doesNotMatch(idxHtml, /allow-scripts/);
+    assert.equal((idxHtml.match(/aria-label="Open report BH-\d+ \((EN|ES), opens in a new tab\)"/g) || []).length, 16);
+    assert.equal((idxHtml.match(/aria-label="See the e-mail for BH-\d+"/g) || []).length, 16);
+    assert.equal((idxHtml.match(/<h3 class="addr">/g) || []).length, 16);
+    assert.match(idxHtml, /about 1–2 cents/); assert.doesNotMatch(idxHtml, /well above the market/);
+  });
+  test('CI: tests, reproducible data and demo, and the browser check run on every push and pull request', () => {
+    const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    assert.match(ci, /pull_request/); assert.match(ci, /npm test/); assert.match(ci, /git diff --exit-code -- src\/SampleData\.gs demo/); assert.match(ci, /check-demo\.mjs/);
+    assert.match(ci, /permissions:\s*\n\s*contents: read/);
+  });
+}
+
 
 console.log(`\n${ok} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -25,8 +25,11 @@
      stopped right after marking it) is retried. Unknown properties become *Not found*; the same property asked again by the same person that day
      becomes *Duplicate*; beyond `MAX_FORM_REPORTS_PER_DAY` (or `MAX_FORM_REPORTS_PER_REQUESTER`) rows stay *Pending* for the next day.
      A request from an address outside `ALLOWED_REQUESTER_DOMAINS` is still processed, but the report goes to the listing agent, never to that address.
+     The requester is the address Google Forms verifies (column *Email address*) when the sheet has it; a typed *Agent email* is only the fallback, and the
+     daily limits count the verified address. A request is known by its form *Timestamp* (as the sheet shows it), so sorting or deleting rows does not
+     make a run retry or lose it; the row number is kept only for people.
    - Sweep: every listing active on the portal whose days without an enquiry are 20, 31, 61, 91… (`sweepDue_`) becomes a job,
-     unless it already has a form job today.
+     unless it already has a form job today or an e-mail created today (a second run the same day queues no sweep report twice).
    - Saves the job list as `_jobs_<runId>.json` and the run state (cursor, counters) in Script Properties, and only then changes the form statuses,
      so an execution stopped in between never loses a request.
 2. **Batches** (`processBatch_`)
@@ -41,14 +44,21 @@
      If it fails, n8n's hourly schedule sends the batch anyway.
    - Appends the run log in office time (`yyyy-MM-dd HH:mm:ss`): jobs, reports, errors, price analyses withheld, batches, BigQuery bytes and cost (`USD_PER_TB`).
    - Clears the run state first, then (each step guarded, so a failure cannot leave the run open) moves to the bin the day folders older
-     than `RETENTION_DAYS` that the system created (they contain `_data.json`; other folders are never touched), and blanks the recipients,
-     subject and body of `SENT` outbox rows older than `OUTBOX_KEEP_DAYS` (30), keeping the audit columns.
+     than `RETENTION_DAYS` that the system created (they contain `_data.json`; other folders are never touched), or deletes them for good with
+     `DELETE_PERMANENTLY` through the Drive advanced service (v3, declared in `appsscript.json`; if it is not enabled the folders go to the bin
+     and the log says so), and blanks the recipients, subject and body of `SENT`, `ERROR` and abandoned `SENDING` outbox rows older than
+     `OUTBOX_KEEP_DAYS` (30), keeping the audit columns. `PENDING` rows are never touched.
+   - Without `N8N_WEBHOOK_TOKEN` the webhook is not called (a warning is logged): the hourly schedule sends the batch.
+   - BigQuery: every query is capped by `BQ_MAX_BYTES_BILLED` and by what is left of `BQ_MAX_BYTES_PER_RUN` for the six queries together;
+     the run stops before going over.
 
 ## Outbox columns
 
-`batch_id, created_at, status, kind, property_id, lang, to, cc, bcc, subject, body_html, file_id, file_name, file_url, price_published, request_row, sent_at, error, claimed_by`
+`batch_id, created_at, status, kind, property_id, lang, to, cc, bcc, subject, body_html, file_id, file_name, file_url, price_published, request_row, sent_at, error, claimed_by, request_ts, claimed_at, attempts`
 
-`status`: `PENDING` (written by Apps Script) → `SENDING` (claimed by n8n, with its execution id in `claimed_by`) → `SENT` or `ERROR` (written by n8n). `request_row` points to the form row n8n closes as *Done*.
+`status`: `PENDING` (written by Apps Script) → `SENDING` (claimed by n8n: execution id in `claimed_by`, time in `claimed_at`, `attempts` + 1) → `SENT` or `ERROR` (written by n8n).
+`request_ts` is the form timestamp n8n uses to close the request as *Done*; `request_row` is for people (and for rows written by older versions).
+An outbox created by an older version gets the three new columns added at the end on the next run.
 
 ## Recipients
 
@@ -72,15 +82,16 @@ Paragraph criteria (all in `Analysis.gs` and `Texts.gs`):
 - **Enquiries:** none / *n* enquiries, top source and share (plain rounding); from day 20 without enquiries, a call to action.
 - **Recommendation:** not published on the portal → publish; price withheld → valuation; from "clearly above" → review the price (adjust it, if silent);
   "above" → watch it (adjust, if silent); below the market → confirm it is intentional; then visibility, presentation (when silent) and "keep".
-  The tier follows the deviation as shown (rounded to 0.1 %).
+  The tier follows the deviation as shown (rounded to 0.1%).
 - **Price:** deviation of the asking €/m² from the reference → one of 9 tiers (from "well below market" to "out of market"),
-  each with its advice; from "clearly above" the advice includes a proposed price: the lower of P75 and the market price + 6.5 %, × area,
+  each with its advice; from "clearly above" the advice includes a proposed price: the lower of P75 and the market price + 6.5%, × area,
   rounded down to 5,000 and always at least 5,000 below the current price (otherwise no proposed price is shown).
 - **No asking price, or price withheld:** no verdict, no position chart, and no market price, range, deviation, tier or proposed price in the page data.
-- **Scenarios:** current price, market price, top of the market range (only when above the market price), a competitive price (the lower of P25 and
-  the market price − 3 %, never more than 7 % below the market price) and the owner's simulation, marked on the row it matches when it matches one.
+- **Scenarios:** current price, market price, upper market price (only when at least 2% above the market price and below the asking price), a competitive price
+  (about 3% under the market price, never above P25 + 3%, kept 2–7% below the market price on the 5,000 € grid, and only below the asking price)
+  and the owner's simulation, marked on the row it matches when it matches one.
 - **Time to sell:** how long the withdrawn similar homes were listed (median, from 3 homes); and the median days on market of homes no longer advertised (usually sold)
-  priced in line (≤ 5 % above) vs more than 10 % above the market, in the same search, shown only with 8+ such homes in each group and when the overpriced group took at least 15 % longer.
+  priced in line (≤ 5% above) vs more than 10% above the market, in the same search, shown only with 8+ such homes in each group and when the overpriced group took at least 15% longer.
 - **Strengths:** up to three things working well (exclusive listing, first position, enquiries, views trend, viewings…).
 - **Next steps:** price review / adjust / watch / hold / confirm / valuation, publish or visibility, presentation (only for published listings that are silent or losing views), follow-up and the next review date (`NEXT_REVIEW_DAYS`), each with who takes care of it.
 - **Buyer searches:** with `SEARCH_PRICE_STEPS` the report shows the portal search band the price falls in and the threshold just below it.
@@ -92,7 +103,7 @@ Paragraph criteria (all in `Analysis.gs` and `Texts.gs`):
 
 See the summary in the [README](../README.md#the-comparables-engine). The constants are in `ENGINE` at the top of `src/Comparables.gs`:
 attribute weights, distance scales per property type, the area band (0.5–1.7 × the subject), elasticity bounds, similarity thresholds,
-minimum sample sizes, the tail cut, the outlier z-score, the hard band (`MAX_LOG_DEV`), the weight cap (`MAX_WEIGHT_SHARE`, 15 %) and the condition grid (`CONDITION_FACTOR`).
+minimum sample sizes, the tail cut, the outlier z-score, the hard band (`MAX_LOG_DEV`), the weight cap (`MAX_WEIGHT_SHARE`, 15%) and the condition grid (`CONDITION_FACTOR`).
 
 Candidates (`candidatesFor_`): same operation and type, within `CANDIDATE_RADIUS_M` of the property (3 km flats, 6 km houses, 8 km country),
 active or withdrawn in the last `MARKET_WITHDRAWN_MONTHS`, at most `MAX_COMPARABLES_PER_PROPERTY`.
@@ -113,16 +124,25 @@ The queries in `src/Queries.gs` expect these tables in `BQ_DATASET` (rename free
 
 ## n8n workflows
 
-- **`report-mailer.workflow.json`**: webhook (header auth) + hourly schedule → read outbox → only `PENDING` → one at a time →
-  check the row (every recipient in `ALLOWED_DOMAINS`, a report file name) → claim it (`SENDING`, `claimed_by` = execution id) → read it again and go on only if
-  the claim is still ours → download the report from Drive → Gmail with attachment → mark `SENT` → if it came from the form, set the request to *Done*.
-  A failed check, download or send goes to a branch that marks the row `ERROR` and the loop continues. Sheets has no transactions: the claim makes a
-  double send very unlikely, not impossible.
+- **`report-mailer.workflow.json`**: webhook (header auth) + hourly schedule → read outbox → rows to send (`PENDING`, plus `SENDING` rows abandoned for
+  30 minutes) → one at a time → look the report file up in Drive (it exists, is not in the bin, its folder is a day folder of the reports folder) →
+  check the row (every recipient in `ALLOWED_DOMAINS`, a report file name, the Drive checks) → read the row again and claim it only if nobody changed it
+  (`SENDING`, `claimed_by` = execution id, `claimed_at`, `attempts`) → wait 5 seconds → read it again and go on only if the claim is still ours →
+  download the report → Gmail with attachment → mark `SENT` → if it came from the form, set the request to *Done* (matched by `Timestamp`).
+  A failed check, download or send goes to a branch that marks the row `ERROR` and the loop continues. An abandoned row is retried once; after two
+  attempts it is marked `ERROR` ("stuck") so a person checks Gmail's *Sent* folder before resending. Sheets has no transactions: a double send would need
+  two executions to claim the same row more than 5 seconds apart after both read it unchanged; to rule it out completely, limit n8n to one production
+  execution at a time (`N8N_CONCURRENCY_PRODUCTION_LIMIT=1`).
+  Successful executions are not saved (they contain the e-mails); failed ones are, for diagnosis. On self-hosted n8n prune them with
+  `EXECUTIONS_DATA_PRUNE=true` and `EXECUTIONS_DATA_MAX_AGE=168` (hours).
+- **`mailer-alerts.workflow.json`**: error workflow. Pick it in the mailer's *Settings → Error workflow*: when a mailer execution fails it e-mails the
+  data team the workflow, the node, the error and a link to the execution (no report content).
 - **`weekly-positioning-import.workflow.json`**: form upload (basic auth) of the main portal's weekly positioning export, CSV or XLSX → normalise columns →
-  match with our portfolio (BigQuery) → delete that week's rows → load into `portal_positioning` (re-uploading a week replaces it) → append to a history sheet → summary per team.
+  match with our portfolio (BigQuery) → delete that week's rows (once per upload) → load into `portal_positioning` (re-uploading a week replaces it) → append to a history sheet → summary per team.
+  A file date in the future or more than 120 days old is refused before anything is loaded.
   Rows inserted by streaming stay in BigQuery's streaming buffer for up to about 90 minutes and cannot be deleted meanwhile: re-upload a corrected week after that.
 
-Both are templates: import them, connect your own Google credentials and replace the `REPLACE_WITH_...` values. Give the Google Drive credential
+All three are templates: import them, connect your own Google credentials and replace the `REPLACE_WITH_...` values. Give the Google Drive credential
 access to the reports folder only (for example, a dedicated account the folder is shared with), not to a whole Drive.
 
 ## Deploying
@@ -131,18 +151,20 @@ Deploying the system requires the author's written permission ([LICENSE](../LICE
 
 1. Create a Google Sheet for the form responses (tab `Requests`, columns `Timestamp, Status, Agent email, Office, Team, Property ID, Language, Reason`)
    and an empty one for the outbox (the tabs are created on the first run). Create a Drive folder for the reports.
-2. Create an Apps Script project, enable the BigQuery advanced service and copy the files in `src/` (with [clasp](https://github.com/google/clasp) or by hand).
+2. Create an Apps Script project, enable the BigQuery advanced service (and Drive v3 if you use `DELETE_PERMANENTLY`; the manifest declares both) and copy the files in `src/` (with [clasp](https://github.com/google/clasp) or by hand).
    Make the request form accept company accounts only and record the respondent's verified e-mail (Google Forms: restrict to your domain, collect verified e-mails).
 3. Copy `config.example.js` to `src/config.js` and fill it in. Start with `TEST_MODE: true`. Put `N8N_WEBHOOK_TOKEN` and `EDIT_KEY` in
    Script Properties (Project settings → Script properties) rather than in the file: they take precedence over it.
 4. Run `dailyRun` once from the editor to authorise the scopes, then `installTriggers`.
-5. Import the n8n workflows, create the Header Auth credential (`X-Webhook-Token` = `N8N_WEBHOOK_TOKEN`), set `ALLOWED_DOMAINS` in the mailer's check node and activate them.
+5. Import the n8n workflows, create the Header Auth credential (`X-Webhook-Token` = `N8N_WEBHOOK_TOKEN`), set `ALLOWED_DOMAINS` and `REPORTS_FOLDER_ID` in the mailer's check node,
+   pick the alerts workflow as the mailer's error workflow and activate them. Set `LISTING_URL_PATTERN` to your portal's listing address (`{id}` = ad id).
 
 `EDIT_KEY` is cosmetic: it keeps an owner from editing a report by accident, it is not access control (the page is a file the recipient has).
+Edit mode is opened by adding `#edit` or `?edit` to the report's address; with an empty `EDIT_KEY` it is off.
 
 ## Tests and demo
 
 `tools/load-gas.mjs` loads every `.gs` file into a Node VM together with `tools/gas-shim.js`, an in-memory simulation of
 SpreadsheetApp, DriveApp, PropertiesService, LockService, ScriptApp, UrlFetchApp, HtmlService and Utilities. `runDaily()` calls
 `dailyRun` and then every `continueRun` trigger it schedules, like Apps Script would. `FIXED_NOW` pins "today" so the results are reproducible.
-`tests/run.mjs` (82 tests) also runs the report's own script against a minimal fake DOM to check what the page renders. Node 22 or later.
+`tests/run.mjs` (114 tests) also runs the report's own script against a minimal fake DOM to check what the page renders. Node 22 or later.

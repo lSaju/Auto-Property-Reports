@@ -1,16 +1,18 @@
 // Browser check of the built demo (run tools/build-demo.mjs first): opens every page in headless Edge or Chrome and
 // fails on any exception, console error or Content-Security-Policy violation, leftover {placeholder}/NaN/undefined,
-// or horizontal overflow (desktop and 390 px mobile), after exercising every interaction of the reports
-// (map, checkboxes, sorting, filters, simulator, clear/select all, language switch).
+// or horizontal overflow, after exercising the interactions of the reports (map by mouse and by touch, checkboxes,
+// sorting, filters, simulator, clear/select all, language switch, #edit added to an open page).
+// On a real 390 px phone emulation it also checks the layout viewport is 390 px wide (not widened by any element),
+// chart text is at least 10.5 px on screen, the scale labels do not overlap and the scenarios table shows every row.
 // No dependencies: Node 22+ (native WebSocket). Usage: node tools/check-demo.mjs [demoDir]
 import { mkdtempSync, existsSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path'; import { tmpdir } from 'node:os'; import { pathToFileURL, fileURLToPath } from 'node:url'; import { spawn } from 'node:child_process';
 const DEMO = process.argv[2] || join(dirname(fileURLToPath(import.meta.url)), '..', 'demo'), SHOTS = process.argv[3];
-const BROWSER = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/google-chrome','/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
+const BROWSER = [process.env.BROWSER_PATH, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/google-chrome','/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean).find(existsSync);
 if (!BROWSER) throw new Error('Edge or Chrome not found.');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const tmp = mkdtempSync(join(tmpdir(), 'qa-')); const PORT = 9600 + Math.floor(Math.random() * 300);
-const proc = spawn(BROWSER, ['--headless=new','--disable-gpu','--hide-scrollbars','--no-first-run','--allow-file-access-from-files','--remote-debugging-port='+PORT,'--user-data-dir='+join(tmp,'p'),'about:blank'], { stdio: 'ignore' });
+const proc = spawn(BROWSER, ['--headless=new','--disable-gpu','--hide-scrollbars','--no-first-run','--allow-file-access-from-files','--remote-debugging-port='+PORT,'--user-data-dir='+join(tmp,'p'), ...(process.env.CI ? ['--no-sandbox'] : []),'about:blank'], { stdio: 'ignore' });
 async function connect(){ for(let i=0;i<60;i++){ try{ const p=await (await fetch('http://127.0.0.1:'+PORT+'/json/list')).json(); const pg=p.find(x=>x.type==='page'); if(pg) return pg.webSocketDebuggerUrl; }catch(e){} await sleep(200);} throw new Error('no browser'); }
 let events=[]; const ws=new WebSocket(await connect()), wait=new Map(); let id=0;
 ws.onmessage=msg=>{const m=JSON.parse(msg.data); if(m.id&&wait.has(m.id)){const w=wait.get(m.id);wait.delete(m.id); m.error?w.no(new Error(m.error.message)):w.ok(m.result);} else if(m.method) events.push(m);};
@@ -27,7 +29,11 @@ const INTERACT = `(async()=>{const s=ms=>new Promise(r=>setTimeout(r,ms)); const
  const sb=document.querySelector('[data-sort="j"]'); if(sb){sb.click(); await s(20); document.querySelector('[data-sort="j"]').click();}
  const f=document.querySelector('[data-filter="withdrawn"]'); if(f){f.click(); await s(20); document.querySelector('[data-filter="all"]').click();}
  const r=document.getElementById('simr'); if(r){r.value=r.min; r.dispatchEvent(new Event('input',{bubbles:true})); await s(20); if(!document.querySelector('.sim-row')&&document.getElementById('scen')) log.push('no sim row');}
- const none=document.querySelector('[data-act="none"]'); if(none){none.click(); await s(20); if(bad(txt())) log.push('bad text after none'); document.querySelector('[data-act="all"]').click(); await s(20);}
+ const none=document.querySelector('[data-act="none"]'); if(none){none.click(); await s(20); if(bad(txt())) log.push('bad text after none'); if(/\d+[,.]\d % (above|below|por encima|por debajo)/.test(document.querySelector('.advice').innerText)) log.push('verdict shown with nothing selected'); document.querySelector('[data-act="all"]').click(); await s(20);}
+ const d2=document.querySelector('circle.dot'); if(d2){const n0=document.querySelectorAll('input[data-i]:checked').length; d2.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'})); d2.dispatchEvent(new MouseEvent('click',{bubbles:true})); await s(20);
+   if(document.querySelectorAll('input[data-i]:checked').length!==n0) log.push('first tap on a dot excluded it'); const d3=document.querySelector('circle.dot[data-i="'+d2.getAttribute('data-i')+'"]'); d3.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'})); d3.dispatchEvent(new MouseEvent('click',{bubbles:true})); await s(20);
+   if(document.querySelectorAll('input[data-i]:checked').length!==n0-1) log.push('second tap on a dot did not toggle it'); document.querySelector('[data-act="all"]').click(); await s(20);}
+ if(!document.querySelector('[data-act="edit"]')){ location.hash='edit'; await s(60); if(!document.querySelector('[data-act="edit"]')) log.push('#edit added to the open page shows no Edit button'); history.replaceState(null,'',location.pathname); }
  for(const l of ['es','en']){const b=document.querySelector('[data-lang="'+l+'"]'); if(b){b.click(); await s(30); if(bad(txt())) log.push('bad text '+l+': '+(txt().match(/.{0,50}(\\{\\w+\\}|NaN|undefined|Infinity).{0,50}/)||[])[0]);}}
  const ow=document.documentElement.scrollWidth>window.innerWidth+1; if(ow) log.push('horizontal overflow');
  return log;})()`;
@@ -37,8 +43,19 @@ for(const f of files){ events=[]; await send('Emulation.setDeviceMetricsOverride
   await sleep(100);
   const errs=events.filter(e=>e.method==='Runtime.exceptionThrown'||(e.method==='Log.entryAdded'&&['error','warning'].includes(e.params.entry.level))||(e.method==='Runtime.consoleAPICalled'&&e.params.type==='error'))
     .map(e=>e.method==='Runtime.exceptionThrown'?'EXC '+e.params.exceptionDetails.exception?.description?.slice(0,200):e.method==='Log.entryAdded'?'LOG '+e.params.entry.text.slice(0,200):'CON '+JSON.stringify(e.params.args).slice(0,200));
-  if(f.includes('reports')){ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true}); await sleep(200);
-    const ow=await ev('document.documentElement.scrollWidth>window.innerWidth+1'); if(ow) log.push('mobile overflow '+await ev('document.documentElement.scrollWidth')); }
+  if(f.includes('reports')){ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true}); await send('Emulation.setTouchEmulationEnabled',{enabled:true});
+    await send('Page.navigate',{url:pathToFileURL(f).href}); await sleep(700);
+    // innerWidth itself grows when an element is wider than the screen: compare with the device width that was set
+    const lm=await send('Page.getLayoutMetrics'); const lw=Math.round((lm.cssLayoutViewport||lm.layoutViewport).clientWidth);
+    if(lw!==390) log.push('mobile layout viewport '+lw+' px instead of 390');
+    const sw=await ev('document.documentElement.scrollWidth'); if(sw>391) log.push('mobile overflow '+sw);
+    const m=await ev(`(()=>{const out=[]; for(const svg of document.querySelectorAll('svg.chart,svg.map')){ const vb=svg.viewBox.baseVal; if(!vb||!vb.width) continue; const k=svg.getBoundingClientRect().width/vb.width;
+        for(const t of svg.querySelectorAll('text')){ const px=parseFloat(getComputedStyle(t).fontSize)*k; if(px<10.5){ out.push('chart text '+px.toFixed(1)+' px: '+t.textContent.slice(0,30)); break; } } }
+      const e=[...document.querySelectorAll('.scale .ends > span')].map(x=>x.getBoundingClientRect()).filter(r=>r.width); for(let i=1;i<e.length;i++) if(e[i].left<e[i-1].right-1) out.push('scale labels overlap');
+      const sc=document.querySelector('.tbl-wrap.scen'); if(sc&&sc.scrollHeight>sc.clientHeight+1) out.push('scenarios table cut off');
+      for(const d of document.querySelectorAll('svg.map circle.dot')){ const r=d.getBoundingClientRect(); if(r.width<23.5){ out.push('map tap target '+r.width.toFixed(1)+' px'); break; } }
+      return out;})()`); log.push(...m);
+    await send('Emulation.setTouchEmulationEnabled',{enabled:false}); }
   const all=[...errs,...log]; if(all.length) problems.push([f.split(/[\\/]/).pop(),all]);
 }
 console.log(problems.length ? JSON.stringify(problems, null, 1) : 'All clean: ' + files.length + ' pages, no errors.'); process.exitCode = problems.length ? 1 : 0;
