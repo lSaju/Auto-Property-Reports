@@ -981,6 +981,24 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     assert.match(code, /is in the future/); assert.match(code, /more than 120 days old/);
   });
 }
+{
+  const D = fresh().SAMPLE_DATA;
+  test('sample data: lead times are spread over the hour, no lead twice, no identical homes, no views rush on silent listings', () => {
+    assert.ok(new Set(D.leads.map(l => l.created_at.slice(-2))).size > 40, 'minutes vary');
+    const k = D.leads.map(l => l.property_id + l.created_at); assert.equal(new Set(k).size, k.length, 'no duplicate lead');
+    const sig = D.properties.map(p => [p.type, p.area, p.rooms, p.baths, p.asking_price].join('|')); assert.equal(new Set(sig).size, sig.length, 'no identical homes');
+    assert.ok(!D.properties.some(p => p.type === 'flat' && p.area < 120 && p.rooms >= 4), 'a flat under 120 m² has at most 3 bedrooms');
+    const last = {}; for (const l of D.leads) if (!last[l.property_id] || l.created_at > last[l.property_id]) last[l.property_id] = l.created_at;
+    let up = 0, down = 0;
+    for (const p of D.properties.filter(x => x.portal_ad_id)) {
+      const w = D.weekly.filter(x => x.property_id === p.property_id).map(x => x.views), a = w.slice(-4).reduce((s, x) => s + x, 0), b = w.slice(-8, -4).reduce((s, x) => s + x, 0);
+      const silent = (Date.parse(D.generated_for) - Date.parse(last[p.property_id].slice(0, 10))) / 864e5;
+      if (b && silent > 60) assert.ok(a / b < 1.4, p.property_id + ': silent ' + silent + ' days, views +' + Math.round((a / b - 1) * 100) + '%');
+      if (b && a / b < 0.9) down++; else up++;
+    }
+    assert.ok(up >= 0.3 * (up + down), 'not every listing is losing views: ' + up + ' of ' + (up + down) + ' hold or grow');
+  });
+}
 
 
 console.log(`\n${ok} passed, ${fail} failed`);
