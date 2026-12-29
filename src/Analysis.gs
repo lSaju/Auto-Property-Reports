@@ -346,6 +346,8 @@ function sectionTexts_(m, lang) {
     var st = m.comparables.stats, r = m.comparables.radiusM;
     out.comparables = fill_(tr_(Pr.published ? S.comparables : Pr.reasonKey === 'large' ? S.comparablesWithheldLarge : S.comparablesWithheld, lang), { n: st.n, active: st.active, withdrawn: st.withdrawn, dup: st.duplicates,
       radius: r >= 1000 ? fmtPct_(r / 1000, lang, 1) + ' km' : n(r) + ' m' });
+    // No duplicate found: no "(0 duplicate listings removed)"
+    if (!st.duplicates) out.comparables = out.comparables.replace(/ When the same home[^.]*\.| Cuando una misma vivienda[^.]*\./, '').replace(/ \(0 [^)]*\)/, '');
   }
   var hasDays = !!(m.comparables && m.comparables.stats.medianDays !== null), hasMargin = m.closings.margin !== null;
   out.withdrawn = fill_(tr_(hasDays ? (hasMargin ? S.withdrawn : S.withdrawn.noClosings) : (hasMargin ? S.withdrawn.noDays : S.withdrawn.nothing), lang),

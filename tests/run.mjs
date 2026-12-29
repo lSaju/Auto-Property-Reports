@@ -1239,6 +1239,20 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     assert.match(pr, /section>header\+\*/); assert.match(pr, /\.scale \.long\{display:none\}/);
     assert.match(styles, /\.scen \.c-vs\{display:none\}\.scen \.sub\.nar\{display:block\}/, 'phones: the % under the price');
   });
+  test('comparables text: the duplicates are mentioned only when some were removed', () => {
+    for (const m of models.filter(x => x.comparables)) for (const lang of ['en', 'es']) {
+      assert.doesNotMatch(m.texts[lang].comparables, /\(0 /, m.id);
+      if (m.comparables.stats.duplicates) assert.match(m.texts[lang].comparables, /duplicate|duplicad/, m.id);
+    }
+  });
+  test('demo page: an English sample report first, dates as the sheet shows them, nothing cut, canonical and site name', () => {
+    const page = readFileSync(new URL('../demo/index.html', import.meta.url), 'utf8');
+    const first = page.match(/<a class="card" href="reports\/([^"]+)"/)[1];
+    assert.match(first, /_en\.html$/, first);
+    assert.doesNotMatch(page, /GMT[+-]\d{4}/, 'no raw JavaScript dates');
+    assert.match(page, /<link rel="canonical"/); assert.match(page, /og:site_name/); assert.match(page, /og:locale/);
+    assert.match(page, />README en español</); assert.match(page, /id="more"/);
+  });
   test('wording: Spanish tier labels say "del mercado"; small fixes stay', () => {
     const es = G.PRICE_TIERS.map(t => t.label.es);
     for (const l of es.filter(x => /^(Ligeramente|Claramente|Muy) por (debajo|encima)$/.test(x))) assert.fail('label without "del mercado": ' + l);
