@@ -15,9 +15,13 @@ function loadDailyData_() {
     return { properties: s.properties, leads: s.leads, positioning: s.positioning, weekly: s.weekly,
              market: s.market, closings: s.closings, bytes: 0 };
   }
-  var out = { bytes: 0 };
+  // Two limits: each query (BQ_MAX_BYTES_BILLED) and the six together (BQ_MAX_BYTES_PER_RUN). Every query gets at most what
+  // is left of the run's budget, so a run can never bill more than the budget even if every table grew at once.
+  var out = { bytes: 0 }, perQuery = Number(c.BQ_MAX_BYTES_BILLED), budget = Number(c.BQ_MAX_BYTES_PER_RUN) || Infinity;
   ['properties', 'leads', 'positioning', 'weekly', 'market', 'closings'].forEach(function (name) {
-    var r = bqQuery_(sql_(name));
+    var left = budget - out.bytes;
+    if (left < 10 * 1024 * 1024) throw new Error('BigQuery budget for the run (BQ_MAX_BYTES_PER_RUN) used up before the ' + name + ' query');
+    var r = bqQuery_(sql_(name), Math.min(perQuery, left));
     out[name] = r.rows; out.bytes += r.bytes;
     log_('INFO  ' + name + ': ' + r.rows.length + ' rows');
   });

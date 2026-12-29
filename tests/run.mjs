@@ -653,7 +653,7 @@ function renderClient(html, { hash = '', width = 1000, storage = {} } = {}) {
   test('webhook: only https, and a non-2xx answer is a warning', () => {
     const H = fresh({ config: { N8N_WEBHOOK_URL: 'http://n8n.example/webhook/reports' } }); H.LOG_LINES_.length = 0; runDaily(H);
     assert.equal(H.__SHIM.fetches.length, 0); assert.ok(H.LOG_LINES_.some(l => /must start with https/.test(l)));
-    const K = fresh({ config: { N8N_WEBHOOK_URL: 'https://n8n.example/webhook/reports' } }); K.UrlFetchApp.fetch = () => ({ getResponseCode: () => 403 });
+    const K = fresh({ config: { N8N_WEBHOOK_URL: 'https://n8n.example/webhook/reports', N8N_WEBHOOK_TOKEN: 't' } }); K.UrlFetchApp.fetch = () => ({ getResponseCode: () => 403 });
     K.LOG_LINES_.length = 0; runDaily(K); assert.ok(K.LOG_LINES_.some(l => /^WARN  n8n webhook answered HTTP 403/.test(l)));
   });
   test('secrets: Script Properties take precedence over the config file', () => {
@@ -840,6 +840,145 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
   test('demo build: no hard-coded reason for withheld prices', () => {
     const b = readFileSync(new URL('../tools/build-demo.mjs', import.meta.url), 'utf8');
     assert.doesNotMatch(b, /'not enough comparable homes'/);
+  });
+}
+
+/* ====================================================================== 11. BETA ROUND 2: PIPELINE AND n8n */
+{
+  const G = fresh();
+  test('form: the verified "Email address" column wins over a typed agent e-mail; the timestamp column is found', () => {
+    const H = G.headerIndex_(['Timestamp', 'Email address', 'Status', 'Agent email', 'Property ID', 'Language']);
+    assert.equal(H.agent_email, 1); assert.equal(H.timestamp, 0);
+    const H2 = G.headerIndex_(['Status', 'Agent email', 'Property ID', 'Language']);
+    assert.equal(H2.agent_email, 1); assert.equal(H2.timestamp, -1, 'no timestamp column: optional');
+  });
+  test('pipeline: a second run the same day does not queue the sweep again', () => {
+    const S = fresh(); runDaily(S);
+    const first = tabObjects(S, 'sheet-outbox', 'Outbox').length;
+    assert.ok(tabObjects(S, 'sheet-outbox', 'Outbox').some(r => r.kind === 'sweep'));
+    S.LOG_LINES_.length = 0; runDaily(S);
+    assert.equal(tabObjects(S, 'sheet-outbox', 'Outbox').length, first);
+    assert.ok(S.LOG_LINES_.some(l => /0 form requests \+ 0 sweep reports/.test(l)), S.LOG_LINES_.join('\n'));
+  });
+  test('requests are known by their form timestamp: sorting the sheet does not make a run retry or lose them', () => {
+    const S = fresh(); runDaily(S);
+    const out = tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form');
+    assert.ok(out.length && out.every(r => /^2026-\d\d-\d\d \d\d:\d\d/.test(String(r.request_ts))), 'request_ts written');
+    const sh = S.SpreadsheetApp.openById('sheet-requests').getSheetByName('Requests');
+    const body = sh._rows.splice(1); body.reverse(); sh._rows.push(...body);   // someone sorts the sheet newest first
+    S.LOG_LINES_.length = 0; runDaily(S);
+    assert.ok(!S.LOG_LINES_.some(l => /left "In queue"/.test(l)), 'nothing retried');
+    assert.equal(tabObjects(S, 'sheet-outbox', 'Outbox').filter(r => r.kind === 'form').length, out.length);
+  });
+  test('outbox made by an older version: the new columns are added at the end, old rows untouched', () => {
+    const S = fresh(), old = G.OUTBOX_HEADERS.slice(0, 19);
+    const sh = S.SpreadsheetApp.openById('sheet-outbox').insertSheet('Outbox');
+    sh.appendRow(old); sh.appendRow(old.map((h, i) => (h === 'status' ? 'SENT' : h === 'created_at' ? '2026-12-01' : 'x' + i)));
+    runDaily(S);
+    assert.deepEqual(sh._rows[0], G.OUTBOX_HEADERS.slice());
+    assert.equal(sh._rows[1][0], 'x0');
+    assert.ok(tabObjects(S, 'sheet-outbox', 'Outbox').length > 2);
+  });
+  test('DELETE_PERMANENTLY: deletes through the Drive service when enabled; without it, bin and an honest warning', () => {
+    const mk = () => { const X = fresh({ config: { DELETE_PERMANENTLY: true } }); X.DriveApp.getFolderById(X.ROOT_FOLDER_ID).createFolder('2026-11-01').createFile('_data.json', '{}'); X.LOG_LINES_.length = 0; return X; };
+    const A = mk(); runDaily(A);
+    assert.ok(A.LOG_LINES_.some(l => /^WARN  DELETE_PERMANENTLY is on but the Drive advanced service is not enabled/.test(l)));
+    assert.ok(A.LOG_LINES_.some(l => /1 folder\(s\) older than 7 days moved to the Drive bin/.test(l)));
+    assert.ok(!A.LOG_LINES_.some(l => /deleted permanently/.test(l)));
+    const B = mk(), removed = []; B.Drive = { Files: { remove: id => removed.push(id) } }; runDaily(B);
+    assert.equal(removed.length, 1); assert.ok(B.LOG_LINES_.some(l => /1 folder\(s\) older than 7 days deleted permanently/.test(l)));
+    const man = JSON.parse(readFileSync(new URL('../src/appsscript.json', import.meta.url), 'utf8'));
+    assert.ok(man.dependencies.enabledAdvancedServices.some(s => s.userSymbol === 'Drive' && s.version === 'v3'), 'Drive service declared');
+  });
+  test('outbox clean-up: old SENT, ERROR and abandoned SENDING rows lose personal data; PENDING rows are left alone', () => {
+    const O = fresh(); runDaily(O);
+    const sh = O.SpreadsheetApp.openById('sheet-outbox').getSheetByName('Outbox'), h = sh._rows[0];
+    ['SENT', 'ERROR', 'SENDING', 'PENDING'].forEach((s, i) => { sh._rows[i + 1][h.indexOf('status')] = s; sh._rows[i + 1][h.indexOf('created_at')] = '2026-10-01'; sh._rows[i + 1][h.indexOf('to')] = 'a@brisahomes.example'; });
+    O.purgeOutbox_();
+    const r = tabObjects(O, 'sheet-outbox', 'Outbox');
+    assert.deepEqual(r.slice(0, 4).map(x => x.to), ['', '', '', 'a@brisahomes.example']);
+  });
+  test('webhook: an empty token is a warning and no call (n8n would refuse it anyway)', () => {
+    const W = fresh({ config: { N8N_WEBHOOK_URL: 'https://n8n.example/webhook/reports' } }); W.LOG_LINES_.length = 0; runDaily(W);
+    assert.equal(W.__SHIM.fetches.length, 0);
+    assert.ok(W.LOG_LINES_.some(l => /^WARN  N8N_WEBHOOK_TOKEN is empty/.test(l)));
+  });
+  test('listing links: the portal URL comes from LISTING_URL_PATTERN; without a pattern, the feed\'s own (safe) URL', () => {
+    const L = fresh();
+    L.setConfig_({ LISTING_URL_PATTERN: 'https://www.portal-real.example/ad/{id}/' });
+    assert.equal(L.listingUrl_({ portal_ad_id: '90 1', listing_url: 'https://feed.example/1' }, true), 'https://www.portal-real.example/ad/90%201/');
+    assert.equal(L.listingUrl_({ portal_ad_id: '901', listing_url: 'https://feed.example/1' }, false), 'https://feed.example/1');
+    L.setConfig_({ LISTING_URL_PATTERN: '' });
+    assert.equal(L.listingUrl_({ portal_ad_id: '901', listing_url: 'javascript:alert(1)' }, true), '');
+    assert.doesNotMatch(readFileSync(new URL('../src/Comparables.gs', import.meta.url), 'utf8'), /portal\.example/);
+  });
+  test('BigQuery: each query gets at most what is left of the run budget, and the run stops before going over', () => {
+    const Q = fresh({ config: { DATA_SOURCE: 'bigquery', BQ_MAX_BYTES_BILLED: '20000000000', BQ_MAX_BYTES_PER_RUN: '25000000000' } }), limits = [];
+    Q.BigQuery = { Jobs: { query: req => { limits.push(Number(req.maximumBytesBilled)); return { jobComplete: true, jobReference: {}, schema: { fields: [] }, rows: [], totalBytesBilled: '10000000000' }; } } };
+    assert.throws(() => Q.loadDailyData_(), /BQ_MAX_BYTES_PER_RUN/);
+    assert.deepEqual(limits, [20e9, 15e9, 5e9]);
+  });
+}
+{
+  const wf = JSON.parse(readFileSync(new URL('../n8n/report-mailer.workflow.json', import.meta.url), 'utf8'));
+  const nodeOf = n => wf.nodes.find(x => x.name === n);
+  const next = (n, out = 0) => ((wf.connections[n] || {}).main || [])[out]?.map(x => x.node) || [];
+  const runCode = (name, globals) => vm.runInNewContext('(function(){' + nodeOf(name).parameters.jsCode + '\n})()', globals);
+  test('n8n mailer: every connection points to a node that exists; ids and names are unique', () => {
+    const names = new Set(wf.nodes.map(n => n.name));
+    assert.equal(names.size, wf.nodes.length); assert.equal(new Set(wf.nodes.map(n => n.id)).size, wf.nodes.length);
+    for (const [from, c] of Object.entries(wf.connections)) { assert.ok(names.has(from), from); for (const o of c.main) for (const x of o) assert.ok(names.has(x.node), from + ' -> ' + x.node); }
+  });
+  test('n8n mailer: check, read, claim only if unchanged, pause, read again, send only if still ours', () => {
+    const path = ['Read outbox', 'Rows to send', 'One at a time'];
+    assert.deepEqual(next('Read outbox'), ['Rows to send']); assert.deepEqual(next('Rows to send'), ['One at a time']);
+    let n = next('One at a time', 1)[0];
+    const seen = [];
+    while (n && n !== 'Send with Gmail' && seen.length < 20) { seen.push(n); n = next(n)[0]; }
+    assert.deepEqual(seen, ['Drive file', 'Day folder', 'Check row', 'Row valid?', 'Read before claim', 'Still free?', 'Claim row (SENDING)', 'Let other claims land', 'Read the row again', 'Still ours?', 'Download report']);
+    assert.deepEqual(next('Still free?', 1), ['One at a time'], 'claimed by someone else: skipped');
+    assert.deepEqual(next('Row valid?', 1), ['Mark ERROR']);
+    const claim = nodeOf('Claim row (SENDING)').parameters.columns.value;
+    assert.ok(claim.claimed_at && claim.attempts && /\$execution\.id/.test(claim.claimed_by));
+    assert.ok(path.length);
+  });
+  test('n8n mailer: PENDING rows are sent; SENDING abandoned 30 min is retried once, then flagged stuck', () => {
+    const iso = min => new Date(Date.now() - min * 60000).toISOString();
+    const rows = [{ status: 'PENDING', to: 'a@x' }, { status: 'PENDING', to: '' }, { status: 'SENT', to: 'a@x' },
+      { status: 'SENDING', to: 'a@x', claimed_at: iso(5), attempts: 1 }, { status: 'SENDING', to: 'a@x', claimed_at: iso(45), attempts: 1 },
+      { status: 'SENDING', to: 'a@x', claimed_at: iso(45), attempts: 2 }, { status: 'SENDING', to: 'a@x', claimed_at: '' }];
+    const out = runCode('Rows to send', { $input: { all: () => rows.map(json => ({ json })) }, Date });
+    assert.equal(out.length, 3);
+    assert.deepEqual(JSON.parse(JSON.stringify(out.map(o => [o.json.status, !!o.json.stuck]))), [['PENDING', false], ['SENDING', false], ['SENDING', true]]);
+  });
+  test('n8n mailer: the row check blocks foreign recipients, a missing or binned file and a file outside the reports folder', () => {
+    const row = { to: 'ana@brisahomes.example', cc: '', bcc: '', file_name: 'BH-1043_2026-12-07_es.html', created_at: '2026-12-07' };
+    const ok = { id: 'f', name: row.file_name, parents: ['d'], trashed: false }, day = { id: 'd', name: '2026-12-07', parents: ['REPLACE_WITH_REPORTS_FOLDER_ID'] };
+    const check = (r, file, folder) => runCode('Check row', { $: n => ({ item: { json: n === 'One at a time' ? r : file } }), $json: folder }).json.invalid;
+    assert.equal(check(row, ok, day), '');
+    assert.match(check({ ...row, cc: 'x@gmail.com' }, ok, day), /recipient x@gmail\.com/);
+    assert.match(check(row, { error: { message: '404' } }, {}), /not found in Drive/);
+    assert.match(check(row, { ...ok, trashed: true }, day), /in the bin/);
+    assert.match(check(row, ok, { ...day, parents: ['someone-elses-folder'] }), /not in a day folder of the reports folder/);
+    assert.match(check({ ...row, stuck: true, attempts: 2 }, ok, day), /stuck in SENDING/);
+  });
+  test('n8n mailer: the form request is closed by its timestamp (by row only for older rows); success executions are not stored', () => {
+    assert.deepEqual(nodeOf('Request -> Done').parameters.columns.matchingColumns, ['Timestamp']);
+    assert.deepEqual(next('Known by timestamp?', 1), ['Request -> Done (by row)']);
+    assert.equal(wf.settings.saveDataSuccessExecution, 'none'); assert.equal(wf.settings.saveDataErrorExecution, 'all');
+    assert.match(nodeOf('Note 1').parameters.content, /Error workflow/);
+  });
+  test('n8n alerts: an Error Trigger e-mails the data team, without report contents', () => {
+    const al = JSON.parse(readFileSync(new URL('../n8n/mailer-alerts.workflow.json', import.meta.url), 'utf8'));
+    assert.ok(al.nodes.some(n => n.type === 'n8n-nodes-base.errorTrigger'));
+    const mail = al.nodes.find(n => n.type === 'n8n-nodes-base.gmail').parameters;
+    assert.doesNotMatch(JSON.stringify(mail), /body_html|subject\b.*json\.to/);
+  });
+  test('n8n weekly import: the delete runs once per upload, and a future or very old file date is refused', () => {
+    const wk = JSON.parse(readFileSync(new URL('../n8n/weekly-positioning-import.workflow.json', import.meta.url), 'utf8'));
+    assert.equal(wk.nodes.find(n => n.name === 'Replace this week (delete first)').executeOnce, true);
+    const code = wk.nodes.find(n => n.name === 'Normalise columns').parameters.jsCode;
+    assert.match(code, /is in the future/); assert.match(code, /more than 120 days old/);
   });
 }
 

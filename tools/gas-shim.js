@@ -16,6 +16,8 @@
     const range = (r, c, nr = 1, nc = 1) => ({
       getValues: () => { fit(r + nr - 1, c + nc - 1); return sh.rows.slice(r - 1, r - 1 + nr).map(x => x.slice(c - 1, c - 1 + nc)); },
       setValues: v => { fit(r + v.length - 1, c + v[0].length - 1); v.forEach((row, i) => row.forEach((x, j) => { sh.rows[r - 1 + i][c - 1 + j] = x; })); return api; },
+      // As the sheet shows them (strings), like n8n reads them
+      getDisplayValues: () => range(r, c, nr, nc).getValues().map(row => row.map(x => (x instanceof Date ? x.toISOString().slice(0, 19).replace('T', ' ') : String(x)))),
       getValue: () => { fit(r, c); return sh.rows[r - 1][c - 1]; },
       setValue: x => { fit(r, c); sh.rows[r - 1][c - 1] = x; return api; },
     });

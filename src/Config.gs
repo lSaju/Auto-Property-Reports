@@ -58,6 +58,7 @@ var CONFIG_DEFAULTS_ = {
   LANGS: ['en', 'es'],
   EDIT_KEY: 'change-me',          // unlocks edit mode in the HTML report (cosmetic, not security); Script Properties (EDIT_KEY) take precedence
   LISTING_LINKS: true,            // "View" links to the live listings in the comparables table (the demo turns them off: its URLs are fictitious)
+  LISTING_URL_PATTERN: 'https://portal.example/listing/{id}',   // the main portal's listing page; {id} = portal ad id. Empty: the feed's own URL
   NEXT_REVIEW_DAYS: 14,           // the report proposes reviewing the situation again after this many days
   // Maximum-price filters buyers usually pick on portals: [up to this price, step]. The last step has no limit (null).
   SEARCH_PRICE_STEPS: [[400000, 20000], [1000000, 50000], [null, 250000]],
@@ -65,7 +66,8 @@ var CONFIG_DEFAULTS_ = {
   MAX_COMPARABLES_PER_PROPERTY: 400,
   CANDIDATE_RADIUS_M: { flat: 3000, house: 6000, country: 8000 },
   USD_PER_TB: 6.25,
-  BQ_MAX_BYTES_BILLED: '20000000000'   // a query that would bill more than this (20 GB) fails instead of running
+  BQ_MAX_BYTES_BILLED: '20000000000',  // a query that would bill more than this (20 GB) fails instead of running
+  BQ_MAX_BYTES_PER_RUN: '40000000000'  // the six queries of a run together (40 GB, about 0.25 USD at most); the run stops instead of going over
 };
 
 /** Secrets are read from Script Properties when they are set there, so they never need to live in a file. */
