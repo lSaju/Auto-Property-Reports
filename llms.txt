@@ -24,7 +24,7 @@
 - [n8n/report-mailer.workflow.json](n8n/report-mailer.workflow.json): checks recipients against allowed domains and the report file in Drive, claims each queued e-mail only if unchanged (SENDING + claimed_by execution id, claimed_at, attempts; re-read before sending), retries abandoned sends once, sends via Gmail, marks it SENT or ERROR, closes requests by form timestamp.
 - [n8n/mailer-alerts.workflow.json](n8n/mailer-alerts.workflow.json): error workflow for the mailer; e-mails the data team when an execution fails.
 - [n8n/weekly-positioning-import.workflow.json](n8n/weekly-positioning-import.workflow.json): imports the portal's weekly positioning file (CSV or XLSX, basic auth, re-upload replaces the week, future dates refused).
-- [tests/run.mjs](tests/run.mjs): 143 tests, `npm test`, no dependencies. `npm run check` opens every demo page in headless Edge/Chrome, on desktop and a 390 px phone, and fails on any error.
+- [tests/run.mjs](tests/run.mjs): 144 tests, `npm test`, no dependencies. `npm run check` opens every demo page in headless Edge/Chrome, on desktop and a 390 px phone, and fails on any error.
 - [.github/workflows/ci.yml](.github/workflows/ci.yml): CI on every push and pull request (tests, reproducible data and demo, browser check).
 - [tools/](tools/): Apps Script simulator for Node (gas-shim.js, load-gas.mjs), sample-data generator, demo builder, browser check (check-demo.mjs), screenshots, impact chart. Sample data: 120 properties, 1,900+ market listings, 5 towns. Node 22 or later.
 

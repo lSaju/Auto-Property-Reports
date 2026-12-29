@@ -1253,6 +1253,10 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     assert.match(page, /<link rel="canonical"/); assert.match(page, /og:site_name/); assert.match(page, /og:locale/);
     assert.match(page, />README en español</); assert.match(page, /id="more"/);
   });
+  test('form headers of a Spanish Google Form are recognised (Estado, Idioma, Referencia)', () => {
+    const H = G.headerIndex_(['Marca temporal', 'Dirección de correo electrónico', 'Referencia', 'Idioma', 'Motivo', 'Estado']);
+    assert.deepEqual([H.timestamp, H.agent_email, H.property_id, H.language, H.status], [0, 1, 2, 3, 5]);
+  });
   test('wording: Spanish tier labels say "del mercado"; small fixes stay', () => {
     const es = G.PRICE_TIERS.map(t => t.label.es);
     for (const l of es.filter(x => /^(Ligeramente|Claramente|Muy) por (debajo|encima)$/.test(x))) assert.fail('label without "del mercado": ' + l);

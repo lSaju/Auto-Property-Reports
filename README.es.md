@@ -139,7 +139,7 @@ El correo al agente es un **briefing** de una pantalla: cifras clave, diagnósti
 - **Quién recibe qué:** las peticiones del formulario desde direcciones fuera de `ALLOWED_REQUESTER_DOMAINS` nunca reciben un informe (va al agente del inmueble); antes de Gmail, n8n vuelve a comprobar que cada destinatario es de un dominio permitido; el solicitante se toma de la dirección que verifica Google Forms («Dirección de correo electrónico»), no de un campo escrito a mano; el webhook debe ser `https` y exige un token (sin él, Apps Script no lo llama), que puede guardarse en las Propiedades del script en lugar de en un archivo; el formulario de subida de posicionamiento exige autenticación básica.
 - **Envío:** antes de Gmail, n8n comprueba el archivo del informe en Drive (existe, no está en la papelera y está en una carpeta de día de la carpeta de informes). Después vuelve a leer la fila y solo la reserva si nadie la ha cambiado (*SENDING*, con su id de ejecución, hora e intento), espera unos segundos, la lee otra vez y solo la envía si la reserva sigue siendo suya, así que la ejecución por webhook y la red de seguridad horaria no envían el mismo correo dos veces. Sheets no tiene transacciones: dos reservas tendrían que llegar con más de esos segundos de diferencia tras leer la misma fila, algo que no ocurre cuando leer y reservar tarda menos de un segundo; para tener la certeza completa, configura n8n con una sola ejecución de producción a la vez. Una fila que se queda 30 minutos en *SENDING* se reintenta una vez y después se marca *ERROR* para que la revise una persona; una comprobación, descarga o envío fallido marca la fila como *ERROR* y el bucle continúa; un flujo de errores avisa por correo al equipo de datos cuando una ejecución falla.
 - **Cifras honestas:** sin precio pedido no hay veredicto; el precio propuesto siempre es inferior al actual; la evidencia solo se muestra cuando la muestra la respalda; informe, simulador y correo usan las mismas cifras sin redondear. Las comparables que piden más de un 35 % por encima o un 26 % por debajo del precio de mercado por m² se apartan, como haría un tasador; los datos de ejemplo están calibrados sobre un mercado costero real (la mayoría de propietarios por encima del mercado, márgenes de negociación del 3–8 %, 1.600–5.000 €/m²) y las pruebas lo comprueban.
-- **Comprobado automáticamente:** en cada push y pull request, GitHub Actions ejecuta `npm test` (143 pruebas, solo Node), regenera los datos de ejemplo y la demo y comprueba que coinciden con la copia del repositorio, y lanza `npm run check`, que abre cada página de la demo en Chrome sin interfaz en escritorio, y cada informe también en un móvil de 390 px, prueba las interacciones principales (mapa con ratón y táctil, casillas, ordenación, filtros, simulador, quitar y marcar todas, idioma, modo edición) y falla ante cualquier error, violación de CSP, marcador sin sustituir, desbordamiento o texto demasiado pequeño para leerse.
+- **Comprobado automáticamente:** en cada push y pull request, GitHub Actions ejecuta `npm test` (144 pruebas, solo Node), regenera los datos de ejemplo y la demo y comprueba que coinciden con la copia del repositorio, y lanza `npm run check`, que abre cada página de la demo en Chrome sin interfaz en escritorio, y cada informe también en un móvil de 390 px, prueba las interacciones principales (mapa con ratón y táctil, casillas, ordenación, filtros, simulador, quitar y marcar todas, idioma, modo edición) y falla ante cualquier error, violación de CSP, marcador sin sustituir, desbordamiento o texto demasiado pequeño para leerse.
 
 ---
 
@@ -176,7 +176,7 @@ demo/                la demo generada con los datos de ejemplo: index.html y rep
 assets/              capturas, imagen de vista previa de enlaces, gráfico de impacto
 .github/workflows/   CI: pruebas, demo reproducible, comprobación en navegador
 tools/               generador de datos, simulador de Apps Script para Node, demo, comprobación en navegador, capturas, gráfico de impacto
-tests/run.mjs        143 pruebas: motor, criterios, evidencia para el propietario, correos, ejecución completa y recuperación, seguridad del informe, arreglos de la beta
+tests/run.mjs        144 pruebas: motor, criterios, evidencia para el propietario, correos, ejecución completa y recuperación, seguridad del informe, arreglos de la beta
 docs/                arquitectura (inglés y español), CHANGELOG.md (registro de cambios)
 config.example.js    plantilla de src/config.js
 llms.txt             mapa en texto plano del repositorio para asistentes de IA
@@ -185,7 +185,7 @@ LICENSE              licencia de código visible: solo evaluación
 ```
 
 ```bash
-npm test             # 143 pruebas, sin dependencias (Node 22 o posterior)
+npm test             # 144 pruebas, sin dependencias (Node 22 o posterior)
 npm run data         # regenera los datos ficticios
 npm run demo         # genera la demo en demo/
 npm run build        # regenera datos + demo + pruebas

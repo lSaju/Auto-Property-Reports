@@ -28,7 +28,7 @@ Third round of beta testing (five testers on the report demo, plus a review of t
 - Both re-reads of the mailer always output an item, so a row deleted meanwhile is skipped and the loop goes on. Notes on one execution at a time and on Spanish forms.
 
 **Quality**
-- 143 tests. CI actions pinned to a commit. Sample data: studios of 28–50 m² with no separate bedroom or one; re-published copies with their own €/m².
+- 144 tests. CI actions pinned to a commit. Sample data: studios of 28–50 m² with no separate bedroom or one; re-published copies with their own €/m².
 - Demo page: an English sample report first, form dates as the sheet shows them, e-mail list as tall as the preview, run log as a list, canonical URL.
 - Docs: step-by-step form and sheet set-up, BigQuery roles and billing, test mode that does not touch agents' requests, error workflow without activation, size elasticity.
 
