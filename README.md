@@ -36,7 +36,7 @@ The system went live in **February 2026**. What changed for the business:
 
 *Indexed chart (100 = average week of 2025), digitised from the internal dashboard; absolute volumes are not published.*
 
-**Price corrections.** In 2026 the number of price reductions agreed with owners grew by **+33.5 %** compared with the same period of 2025.
+**Price corrections.** In 2026 the number of price reductions agreed with owners grew by **+33.5%** compared with the same period of 2025.
 Overpriced homes are the main reason listings stall, and the report gives the agent objective market evidence to have that conversation with the owner.
 The rise is a correlation, not an isolated effect: other factors (market, team, season) also play a part.
 
@@ -60,17 +60,17 @@ before a listing goes stale, instead of finding out at the monthly review.
 1. **What to report.** Form requests in *Pending* (moved to *In queue*), plus a **proactive sweep**: published listings that reach
    **day 20, 31, 61, 91…** without a new enquiry.
 2. **Data, once a day.** One warehouse load (six queries: portfolio, enquiries, portal positioning, weekly portal stats, market feed, closings) runs once,
-   is capped by `maximumBytesBilled`, cached as JSON in the day's Drive folder and reused by every batch. The run log records the bytes processed and the cost.
+   is capped per query (`BQ_MAX_BYTES_BILLED`) and per run (`BQ_MAX_BYTES_PER_RUN`), cached as JSON in the day's Drive folder and reused by every batch. The run log records the bytes processed and the cost.
 3. **Study.** The [comparables engine](#the-comparables-engine) estimates the market price per m² and how much to trust it.
 4. **Report.** One self-contained HTML file per property (no CDN, works offline as an attachment) with ten sections, a summary, FAQ and glossary.
 5. **E-mail.** Apps Script never sends mail: it writes the e-mail (recipients, subject, body, Drive file) to an **outbox** sheet and calls
-   an n8n webhook. n8n sends it with Gmail, marks the row *SENT* and closes the form request. An hourly schedule in n8n is the safety net.
+   an n8n webhook. n8n sends it with Gmail, marks the row *SENT* and closes the form request (found by its form timestamp, so sorting the sheet is harmless). An hourly schedule in n8n is the safety net.
 6. **Housekeeping.** Batches stop under Apps Script's 6-minute limit (data loading included) and re-schedule themselves; progress is saved
    after every report and a watchdog trigger resumes a run that Apps Script stopped, so a stopped run carries on where it left off; a run left unfinished
-   on an earlier day is closed and its form requests go back to *Pending*, and a request left *In queue* with no e-mail is retried; the same request
+   on an earlier day is closed and its form requests go back to *Pending*, and a request left *In queue* with no e-mail is retried; running the pipeline again the same day queues no sweep report twice; the same request
    twice in a day is marked *Duplicate*, and daily limits cap form reports; a lock prevents overlapping runs; day folders older than 7 days
-   that the system created go to the Drive bin, which Drive empties after about 30 days (or are deleted for good with `DELETE_PERMANENTLY`;
-   never a folder made by hand); sent e-mails older than 30 days keep only their audit columns in the outbox; **test mode** sends everything to one mailbox with the real recipients in a banner.
+   that the system created go to the Drive bin, which Drive empties after about 30 days (or are deleted for good with `DELETE_PERMANENTLY`, through the Drive advanced
+   service declared in the manifest; without it the folders go to the bin and the log says so; never a folder made by hand); outbox rows older than 30 days (sent, failed or abandoned) keep only their audit columns; **test mode** sends everything to one mailbox with the real recipients in a banner.
 
 ### The report, section by section
 
@@ -81,33 +81,33 @@ they understand rather than a request they resist.
 |---|---|---|---|
 | | At a glance | Price, buyer interest and visibility in three points; **what is working well**; the recommendation | Recommendation follows the comparables selected |
 | 1 | The property | Type, size, price, days on market, enquiries | |
-| 2 | Portal visibility | How many agencies advertise the same home on the main portal and our position | Exclusive / shown first / behind another agency |
+| 2 | How visible is the listing? | How many agencies advertise the same home on the main portal and our position | Exclusive / shown first / behind another agency |
 | 3 | Who is interested? | Enquiries by source, days since the last one | Alert from day 20 |
-| 4 | Price versus market | Market price, P25–P75 range, reliability, 9-tier scale, **chart of the home among every similar home**, “asks more than N of 10”, **price simulator** (tier, time to sell, buyer searches reached) | Not published when reliability is low |
-| 5 | What would happen at other prices? | **Scenarios**: current price, top of the market range, market price, a competitive price and the owner’s own simulation, each with its position, typical time to sell and the buyer searches it appears in | Top of the range only when above the market price and never more than +6.5 % over it; competitive price 3–7 % below the market price |
+| 4 | How does the price compare with the market? | Market price, P25–P75 range, reliability, 9-tier scale, **chart of the home among every similar home**, “asks more than N of 10”, **price simulator** (tier, time to sell, buyer searches reached) | Not published when reliability is low |
+| 5 | What would happen at other prices? | **Scenarios**: current price, top of the market range, market price, a competitive price and the owner’s own simulation, each with its position, typical time to sell and the buyer searches it appears in | Top of the range only when above the market price and never more than +6.5% over it; competitive price 2–7% below the market price, and below the asking price |
 | 6 | Which homes were compared? | **Map** of the comparables around the home and the table (sortable, filterable); **click a home on the map or untick it and every figure recalculates** | Duplicates across portals merged |
-| 7 | How long do homes take to sell? | How long the withdrawn similar homes were listed, negotiation margin of recent sales and **how long homes priced in line vs >10 % above took to leave the market** in the area | Evidence only with 8+ homes off the market per group and a clear difference |
-| 8 | Online performance | Weekly views and e-mail contacts (up to 26 weeks), last 4 weeks vs previous 4 | |
-| 9 | Agent activity | Viewings, brochures, enquiries handled | Zero values hidden |
+| 7 | How long do homes take to sell? | How long the withdrawn similar homes were listed, negotiation margin of recent sales and **how long homes priced in line vs >10% above took to leave the market** in the area | Evidence only with 8+ homes off the market per group and a clear difference |
+| 8 | How is the listing performing online? | Weekly views and e-mail contacts (up to 26 weeks), last 4 weeks vs previous 4 | |
+| 9 | What has your agent done? | Viewings, brochures, enquiries handled | Zero values hidden |
 | 10 | Next steps | What we propose, **who takes care of it** (owner decision, our work, together) and the date of the next review | |
 | | FAQ and glossary | Where the figures come from, why lowering the price is not losing money, how to read the report | |
 
-The agent can switch language, edit any paragraph before sharing and save it as PDF. Edit mode appears when `#edit` is added to the report's address and asks for `EDIT_KEY`: the key is cosmetic (it keeps an owner from changing the text by accident; it is not access control), and edits are kept as plain text in the agent's browser and in the PDF they save, never in the HTML file.
+The agent can switch language, edit any paragraph before sharing and save it as PDF. Edit mode appears when `#edit` (or `?edit`) is added to the report's address and asks for `EDIT_KEY`; with an empty `EDIT_KEY` edit mode is off. The key is cosmetic (it keeps an owner from changing the text by accident; it is not access control), and edits are kept as plain text in the agent's browser and in the PDF they save, never in the HTML file.
 The agent's e-mail is a one-screen **briefing**: key figures, diagnosis with the proposed price and the change in € and %, numbered **talking points** for the owner (market range, time-to-sell evidence, negotiation margin, the buyer-search threshold just below the price), next steps with who does each, and how to use the attachment.
 
 ### The comparables engine
 
-[`src/Comparables.gs`](src/Comparables.gs), about 350 lines with no dependencies:
+[`src/Comparables.gs`](src/Comparables.gs), about 400 lines with no dependencies:
 
 1. **Duplicates.** The market feed aggregates every portal, so the same home appears several times. Records with the same type,
-   area within 3 % and same rooms are merged when they were re-published at the same spot (≤ 40 m, little overlap in time) or share the price (≤ 150 m).
+   area within 3% and same rooms are merged when they were re-published at the same spot (≤ 40 m, little overlap in time) or share the price (≤ 150 m).
 2. **Weights.** Each candidate gets *attribute similarity* (weighted Gower distance over area, rooms, baths, subtype, condition, parking, terrace, garden, pool and lift)
    × *proximity* (Gaussian kernel whose bandwidth adapts to how dense the area is) × *freshness* (withdrawn listings lose weight with age).
    The long tail and the property itself get zero. If too few homes are similar enough, the similarity threshold relaxes step by step,
-   and the confidence is lowered. No single home carries more than 15 % of the total weight, so leaving one out never swings the result.
+   and the confidence is lowered. No single home carries more than 15% of the total weight, so leaving one out never swings the result.
 3. **Outliers.** Robust z-score (MAD) of log price per m² inside the weighted neighbourhood, plus a hard band around the market price, re-checked until stable.
 4. **Size and condition.** Bigger homes cost less per m². A weighted regression of log(€/m²) on log(area) adjusts every comparable to the
-   subject's size, damped when the subject is far outside the sample's sizes; a condition grid (to renovate −15 %, new +10 %) brings each one to the subject's condition.
+   subject's size, damped when the subject is far outside the sample's sizes; a condition grid (to renovate −15%, new +10%) brings each one to the subject's condition.
 5. **Reference.** Weighted median of the adjusted prices, with the weighted P25–P75 (the middle half of the similar homes) as the market range.
 6. **Confidence.** Effective sample size, dispersion and distance → high / medium / low. Low means the price sections are **not published**
    and the e-mail explains why: a wrong number in front of an owner costs more than no number.
@@ -132,11 +132,11 @@ The agent's e-mail is a one-screen **briefing**: key figures, diagnosis with the
 
 ## Security and reliability
 
-- **Reports:** a Content-Security-Policy lets only the report's own script run (pinned by its SHA-256 hash): no external resource, no injected script, no form, no `<base>`. Data is embedded as JSON with `<` escaped, every value is escaped when shown, and only `http(s)` links to listings are kept. The page carries only what the owner needs: no internal team data, no engine diagnostics, withdrawn homes placed to the nearest 100 m, and no price figures at all when the price is withheld. Edits are stored as plain text, per report. The file also reads without JavaScript (e-mail and Drive previews show the key figures).
-- **Who receives what:** form requests from addresses outside `ALLOWED_REQUESTER_DOMAINS` never receive a report (it goes to the listing agent); before Gmail, n8n checks again that every recipient is in an allowed domain; the webhook must be `https` and requires a token, which can live in Script Properties instead of a file; the positioning upload form requires basic auth.
-- **Sending:** n8n claims each row (*SENDING*, with its execution id), reads it back and only sends it if the claim is still its own, so the webhook run and the hourly safety net do not send the same e-mail twice (Sheets has no transactions, so this narrows the window rather than closing it completely); a failed check, download or send marks the row *ERROR* and the loop continues.
-- **Honest numbers:** no verdict without an asking price; the proposed price is always below the current one; evidence is shown only when the sample supports it; report, simulator and e-mail use the same unrounded figures. Comparables asking more than 35 % above or 26 % below the market price per m² are set aside, as an appraiser would; the sample data is calibrated on a real coastal market (most owners above the market, negotiation margins of 3–8 %, 1,600–5,000 €/m²) and the tests check it.
-- **Checked automatically:** `npm test` (82 tests, Node only) and `npm run check`, which opens every page of the demo in headless Edge or Chrome, exercises every interaction and fails on any error, CSP violation or leftover placeholder.
+- **Reports:** a Content-Security-Policy lets only the report's own script run (pinned by its SHA-256 hash): no external resource, no injected script, no form, no `<base>`. Data is embedded as JSON with `<` escaped, every value is escaped when shown, and only `http(s)` links to listings are kept. The page carries only what the owner needs: no internal team data, no engine diagnostics, withdrawn homes placed to the nearest 100 m, and, when the price is withheld, no market price, range, deviation, tier, proposed price or comparable weights (the similar homes are still listed, with their own asking prices). Edits are stored as plain text, per report. The file also reads without JavaScript (e-mail and Drive previews show the key figures).
+- **Who receives what:** form requests from addresses outside `ALLOWED_REQUESTER_DOMAINS` never receive a report (it goes to the listing agent); before Gmail, n8n checks again that every recipient is in an allowed domain; the requester is taken from the address Google Forms verifies ("Email address"), not from a typed field; the webhook must be `https` and requires a token (without one Apps Script does not call it), which can live in Script Properties instead of a file; the positioning upload form requires basic auth.
+- **Sending:** before Gmail, n8n checks the report file in Drive (it exists, is not in the bin and sits in a day folder of the reports folder). It then re-reads the row and claims it only if nobody changed it (*SENDING*, with its execution id, time and attempt), waits a few seconds, reads it again and sends only if the claim is still its own, so the webhook run and the hourly safety net do not send the same e-mail twice. Sheets has no transactions: two claims would have to land more than those seconds apart after reading the same row, which a run that reads and claims in under a second does not do; for complete certainty run n8n with one production execution at a time. A row left in *SENDING* for 30 minutes is retried once, then marked *ERROR* for a person to check; a failed check, download or send marks the row *ERROR* and the loop continues; an error workflow e-mails the data team when an execution fails.
+- **Honest numbers:** no verdict without an asking price; the proposed price is always below the current one; evidence is shown only when the sample supports it; report, simulator and e-mail use the same unrounded figures. Comparables asking more than 35% above or 26% below the market price per m² are set aside, as an appraiser would; the sample data is calibrated on a real coastal market (most owners above the market, negotiation margins of 3–8%, 1,600–5,000 €/m²) and the tests check it.
+- **Checked automatically:** on every push and pull request, GitHub Actions runs `npm test` (114 tests, Node only), rebuilds the sample data and the demo and checks they match the committed copy, and runs `npm run check`, which opens every page of the demo in headless Chrome, on a desktop and on a 390 px phone, exercises the main interactions (map by mouse and touch, checkboxes, sorting, filters, simulator, clear and select all, language, edit mode) and fails on any error, CSP violation, leftover placeholder, overflow or text too small to read.
 
 ---
 
@@ -145,8 +145,8 @@ The agent's e-mail is a one-screen **briefing**: key figures, diagnosis with the
 | Piece | What it costs |
 |---|---|
 | Apps Script, Sheets, Drive, Gmail | Included in the Google Workspace the agency already pays for |
-| BigQuery | One load a day (six queries); a portfolio of a few hundred listings processes a few GB a day at most (around 100 GB a month), inside the free monthly tier of 1 TB of queries; `maximumBytesBilled` stops a runaway query |
-| n8n | The only piece that needs a host: the free self-hosted Community Edition on a server you already have, or an n8n Cloud plan |
+| BigQuery | One load a day (six queries); a portfolio of a few hundred listings processes 2–3 GB a day (under 100 GB a month): about 1–2 cents a day at on-demand prices, and **$0** while the month stays inside the free tier of 1 TB of queries; a limit per query and per run stops a runaway query before it bills |
+| n8n | The only piece that needs a host: **€0** with the free self-hosted Community Edition on a server you already have (or a small VPS of a few euros a month), or a paid n8n Cloud plan (from roughly €20 a month) |
 
 ---
 
@@ -167,17 +167,18 @@ src/                 Apps Script project (what gets deployed)
   Util.gs            helpers: dates, weighted quantiles, number formats, templates, safe links
   Config.gs          settings with safe defaults (overridden by src/config.js, not in git; secrets in Script Properties)
   SampleData.gs      generated fictitious data: 120 properties, 1,900+ market listings, 5 towns
-  appsscript.json    Apps Script manifest: time zone, BigQuery advanced service, OAuth scopes
-n8n/                 workflow templates: report mailer, weekly positioning import
+  appsscript.json    Apps Script manifest: time zone, BigQuery and Drive advanced services, OAuth scopes
+n8n/                 workflow templates: report mailer, mailer alerts (error workflow), weekly positioning import
+.github/workflows/   CI: tests, reproducible demo, browser check
 tools/               sample data generator, Apps Script simulator for Node, demo builder, browser check, screenshots, impact chart
-tests/run.mjs        82 tests: engine, criteria, owner evidence, e-mails, pipeline end to end and recovery, report safety, beta-test fixes
-docs/                architecture (English and Spanish)
+tests/run.mjs        114 tests: engine, criteria, owner evidence, e-mails, pipeline end to end and recovery, report safety, beta-test fixes
+docs/                architecture (English and Spanish), CHANGELOG.md
 config.example.js    template of src/config.js
 llms.txt             plain-text map of the repository for AI assistants
 ```
 
 ```bash
-npm test             # 82 tests, no dependencies (Node 22 or later)
+npm test             # 114 tests, no dependencies (Node 22 or later)
 npm run data         # regenerate the fictitious data
 npm run demo         # build the demo in demo/
 npm run build        # regenerate data + demo + tests

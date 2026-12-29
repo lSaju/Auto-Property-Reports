@@ -35,9 +35,14 @@ var CONFIG_OVERRIDES = {
   TIMEZONE: 'Europe/Madrid',
   MAX_FORM_REPORTS_PER_DAY: 60,
   MAX_FORM_REPORTS_PER_REQUESTER: 15,
-  DELETE_PERMANENTLY: false,  // true: old day folders are deleted for good (enable the Drive advanced service); false: Drive bin (~30 days)
-  OUTBOX_KEEP_DAYS: 30,       // sent e-mails older than this keep only their audit columns in the outbox
-  BQ_MAX_BYTES_BILLED: '20000000000',
+  DELETE_PERMANENTLY: false,  // true: old day folders are deleted for good (Drive advanced service v3, declared in appsscript.json;
+                              // if it is not enabled they go to the bin and the log says so); false: Drive bin (~30 days)
+  OUTBOX_KEEP_DAYS: 30,       // sent, failed or abandoned e-mails older than this keep only their audit columns in the outbox
+  BQ_MAX_BYTES_BILLED: '20000000000',   // per query (20 GB)
+  BQ_MAX_BYTES_PER_RUN: '40000000000',  // the six queries of a run together (40 GB, about 0.25 USD at most)
 
-  EDIT_KEY: ''                // cosmetic: keeps owners from editing by accident; set it in Script Properties
+  // The main portal's listing page for the "View" links; {id} = portal ad id. Empty: the market feed's own URL
+  LISTING_URL_PATTERN: 'https://your-portal.example/listing/{id}',
+
+  EDIT_KEY: ''                // cosmetic: keeps owners from editing by accident; set it in Script Properties. Empty: edit mode off
 };
