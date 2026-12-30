@@ -28,7 +28,8 @@ function renderReport_(model) {
   var data = {
     model: publicModel_(model), ui: REPORT_UI, langs: c.LANGS, sources: LEAD_SOURCES, types: TYPES, recs: RECOMMENDATIONS,
     // The page rewrites the price paragraph and the price step of the next steps when comparables are unticked
-    plan: OWNER_TEXTS.plan, priceTexts: { priceBelowQuiet: SECTION_TEXTS.priceBelowQuiet, insideRange: SECTION_TEXTS.insideRange, priceSlightlyWide: SECTION_TEXTS.priceSlightlyWide },
+    plan: OWNER_TEXTS.plan, priceTexts: { priceBelowQuiet: SECTION_TEXTS.priceBelowQuiet, priceBelowQuietVisOk: SECTION_TEXTS.priceBelowQuietVisOk, insideRange: SECTION_TEXTS.insideRange,
+      priceSlightlyWide: SECTION_TEXTS.priceSlightlyWide, priceSlightlyNoMargin: SECTION_TEXTS.priceSlightlyNoMargin, withdrawn: SECTION_TEXTS.withdrawn },
     tiers: PRICE_TIERS.map(function (t) { return { key: t.key, max: isFinite(t.max) ? t.max : null, color: t.color, label: t.label, advice: t.advice }; }),
     // No key set: no edit mode at all
     editHash: c.EDIT_KEY ? editHash_(String(c.EDIT_KEY)) : ''
@@ -41,7 +42,7 @@ function renderReport_(model) {
   var csp = "default-src 'none'; script-src 'sha256-" + digest + "'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
   return '<!DOCTYPE html>\n<html lang="' + model.lang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + csp + '">' +
-    '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">' +
     '<title>' + esc_(ui.title + ' ' + model.id + ' · ' + model.property.address) + '</title><style>' + include_('ReportStyles') + '</style></head>' +
     '<body><main class="wrap" id="app">' + staticSummary_(model) + '</main>' +
     '<script type="application/json" id="report-data">' + json + '</script>' +
@@ -59,7 +60,7 @@ function staticSummary_(m) {
     '<p>' + esc_(P.district + ', ' + P.town) + '</p><table>' +
     row(ui.kAsking, fmtInt_(P.price, L) + ' €') + row(ui.kUnit, fmtInt_(P.unit, L) + ' €/m²') +
     (Pr.published ? row(ui.kMarket, fmtInt_(Pr.reference, L) + ' €/m²') + row(ui.kDiff, signOf_(Pr.deviation) + fmtPct_(100 * Pr.deviation, L, 1) + ' %') : '') +
-    row(ui.kDays, fmtInt_(P.daysOnMarket, L)) + row(ui.kLeads, fmtInt_(m.leads.total, L)) + '</table>' +
+    row(P.published ? ui.kDays : ui.kDaysPortfolio, fmtInt_(P.daysOnMarket, L)) + row(ui.kLeads, fmtInt_(m.leads.total, L)) + '</table>' +
     '<h2>' + esc_(ui.recTitle) + '</h2><p>' + esc_(T.recommendation) + '</p><p>' + esc_(T.intro) + '</p><p>' + esc_(T.price) + '</p></div>';
   return L === 'en' ? enTypo_(html) : html;
 }

@@ -110,13 +110,17 @@
     return { unit: unit, dev: dev, tier: TIERS[tierOf(dev)], tierIndex: tierOf(dev) + 1, k: k };
   }
   function priceState() { if (!M.price.published) return null; var mk = market(); if (!mk) return null; var p = positionFor(M.property.price, mk); p.mk = mk; return p; }
-  /** Typical time to sell for a deviation, from the evidence of the area (null when there is none). */
+  /**
+   * Typical time to sell for a deviation, from the evidence of the area: {days, approx}, or null when there is none. The
+   * evidence has two groups (within 5 % of the market price, more than 10 % above it): anything else is an estimate, marked "≈".
+   */
   function timeFor(dev) {
     var A = M.absorption; if (!A) return null;
     var a = A.inLine.medianDays, b = A.above.medianDays, lo = 0.05, hi = SET.absorptionAbove || 0.10;
-    if (dev <= lo) return a; if (dev >= hi) return b;
-    return Math.round(a + (b - a) * (dev - lo) / (hi - lo));
+    if (dev <= lo) return { days: a, approx: dev < -lo }; if (dev > hi) return { days: b, approx: false };
+    return { days: Math.round(a + (b - a) * (dev - lo) / (hi - lo)), approx: true };
   }
+  function timeText(t) { return (t.approx ? '≈ ' : '') + n(t.days); }
   /** Same as the server's searchBands_: usual "maximum price" filter that still shows the price, and the one below it. */
   function searchBands(price) {
     var steps = SET.searchSteps || [], start = 0;
@@ -130,37 +134,48 @@
   /** The recommendation follows the tier on screen (it changes when comparables are unticked). */
   function recommendation(ps) {
     // Price published but every comparable unticked: no verdict at all, rather than the original one
-    if (!ps) return M.price.published && M.comparables ? fill(u().selectSome, { sec: secOf.comparables || 5 }) : T('recommendation');
+    if (!ps) return M.price.published && M.comparables ? fill(u().selectSome, { sec: comparablesSec() }) : T('recommendation');
     if (ps.mk.all) return T('recommendation');
+    // Fewer homes than the report itself would accept: no firm advice and no figure
+    if (few(ps)) return fill(u().fewAdvice, { n: ps.mk.n, min: MIN_N, sec: comparablesSec() });
     var R = D.recs, V = M.visibility, L = M.leads, P = M.property, t = ps.tierIndex, silent = isSilent(), tv = targetValue(ps.mk);
     var v = { sign: sign(ps.dev), pct: pct(Math.abs(ps.dev) * 100), target: targetFor(ps.mk), days: L.daysSinceLast,
-              market: n(down5k(ps.mk.ref * P.area)) + ' €', pos: tr(t <= 3 ? R.posBelow : t === 4 ? R.posInLine : R.posAbove),
+              p: Math.abs(M.portal.trend || 0), market: n(round5k(ps.mk.ref * P.area)) + ' €', pos: tr(t <= 3 ? R.posBelow : t === 4 ? R.posInLine : R.posAbove),
               near: (R.near[lang] || R.near.en)[Math.min(t, 5) - 1], where: tr(R.where[whereFor(ps.mk)]), date: date(M.nextReview), margin: marginText() };
-    if (!V.published) return fill(tr(t >= 6 && tv ? R.publishReview : R.publish), v);
     // Same as the server: the proposal says how big the step is, and a large one can be taken in two stages
     var cut = tv ? 1 - tv / P.price : 0, vc = {}, k;
     for (k in v) vc[k] = v[k];
     if (tv) vc.target = v.target + ' (' + fill(tr(R.cut), { diff: n(P.price - tv), pct: pct(100 * cut) }) + ')';
-    var staged = tv && cut >= 0.15 ? tr(R.staged) : '';
+    var staged = tv && cut >= 0.15 ? tr(R.staged) : '', refresh = fading() && !silent ? fill(tr(R.refresh), v) : '';
+    if (!V.published) return t >= 6 && tv ? fill(tr(R.publishReview), vc) + staged : fill(tr(R.publish), v);
     if (t >= 7) return fill(tr(silent ? R.reviewSilent : R.reviewPrice), vc) + staged;
     if (t === 6) return fill(tr(silent ? R.reviewSilent : R.watchPrice), vc) + staged;
-    if (t <= 2) return fill(tr(weakInterest() ? R.belowMarketQuiet : R.belowMarket), v);
-    if (V.agencies > 1 && V.rank > 1) return fill(tr(R.visibility), v);
-    if (silent) return fill(tr(R.presentation), v);
-    if (t === 5) return fill(tr(wideOfMargin(t, ps.dev) ? R.slightlyAboveWide : R.slightlyAbove), v);
-    return fill(tr(R.keep), v);
+    if (t <= 2) return fill(tr(weakInterest() ? (visibilityOk() ? R.belowMarketQuietVisOk : R.belowMarketQuiet) : R.belowMarket), v);
+    if (V.agencies > 1 && V.rank > 1) return fill(tr(R.visibility), v) + refresh;
+    if (silent) return fill(tr(premium() ? R.presentationTop : R.presentation), v);
+    if (t === 5) return fill(tr(wideOfMargin(t, ps.dev) ? R.slightlyAboveWide : !marginText() ? R.slightlyAboveNoMargin : R.slightlyAbove), v) + refresh;
+    return fill(tr(refresh ? R.keepRefresh : R.keep), v);
   }
+  /** Number of the "Which homes were compared?" section: after property, visibility, interest, price and (with a price) scenarios. */
+  function comparablesSec() { return M.price.published ? 6 : 5; }
+  /** Fewer homes selected than the report needs to publish a price: figures only indicative. */
+  function few(ps) { return !!ps && !ps.mk.all && ps.mk.n < MIN_N; }
+  function visibilityOk() { var V = M.visibility; return !!(V.published && (V.agencies <= 1 || V.rank === 1)); }
+  function premium() { return M.visibility.package === 'top' || M.visibility.package === 'top_plus'; }
+  function recentLead() { return M.leads.total > 0 && M.leads.daysSinceLast !== null && M.leads.daysSinceLast < 14; }
+  function fading() { return M.visibility.published && M.portal.trend !== null && M.portal.trend <= -15 && !recentLead(); }
   function isSilent() { return M.leads.daysSinceLast !== null && M.leads.daysSinceLast >= SET.silentDay; }
-  /** Same rule as the server's weakInterest_: silent, or after two months on sale at most one enquiry a month. */
-  function weakInterest() { var d = M.property.daysOnMarket; return isSilent() || (d !== null && d !== undefined && d >= 60 && M.leads.total * 30 / d <= 1); }
+  /** Same rule as the server's weakInterest_: silent, or after two months on sale at most one enquiry a month and none recent. */
+  function weakInterest() { var d = M.property.daysOnMarket; return isSilent() || (d !== null && d !== undefined && d >= 60 && M.leads.total * 30 / d <= 1 && !recentLead()); }
   function marginText() { return M.closings && M.closings.margin !== null && M.closings.margin !== undefined ? pct(M.closings.margin) : ''; }
   /** Slightly above, but by more than the district's usual closing discount (server: wideOfMargin_). */
   function wideOfMargin(t, dev) { return t === 5 && !!M.closings && M.closings.margin !== null && M.closings.margin !== undefined && 100 * dev > M.closings.margin; }
   /** Price paragraph for the selection on screen: same choice as the server's sectionTexts_. */
   function priceText(ps) {
     var S = D.priceTexts, t = ps.tierIndex, v = { pct: pct(Math.abs(ps.dev) * 100), target: targetFor(ps.mk), where: tr(D.recs.where[whereFor(ps.mk)]), margin: marginText() };
+    if (few(ps)) return fill(u().fewPrice, { n: ps.mk.n, sign: sign(ps.dev), pct: v.pct });
     if (!sign(ps.dev)) return tr(TIERS[3].advice);
-    var s = fill(tr(wideOfMargin(t, ps.dev) ? S.priceSlightlyWide : t <= 2 && weakInterest() ? S.priceBelowQuiet : ps.tier.advice), v);
+    var s = fill(tr(wideOfMargin(t, ps.dev) ? S.priceSlightlyWide : t === 5 && !marginText() ? S.priceSlightlyNoMargin : t <= 2 && weakInterest() ? (visibilityOk() ? S.priceBelowQuietVisOk : S.priceBelowQuiet) : ps.tier.advice), v);
     if (t >= 6 && ps.unit <= ps.mk.p75) s += fill(tr(S.insideRange), { unit: n(M.property.unit), lo: n(ps.mk.p25), hi: n(ps.mk.p75), pct: v.pct });
     return s;
   }
@@ -168,21 +183,45 @@
   function planPriceKey(t) {
     var silent = isSilent();
     if (t >= 6) return silent ? 'priceAdjust' : t >= 7 ? 'priceReview' : 'priceWatch';
-    if (t === 5) return silent ? 'priceHoldSilent' : wideOfMargin(t, priceState().dev) ? 'priceHoldWide' : 'priceHold';
+    if (t === 5) return silent ? 'priceHoldSilent' : wideOfMargin(t, priceState().dev) ? 'priceHoldWide' : !marginText() ? 'priceHoldNoMargin' : 'priceHold';
     if (t <= 2) return weakInterest() ? 'priceConfirmQuiet' : 'priceConfirm';
     return null;
+  }
+  /** Next steps for the selection on screen: the keys of the server's actionPlan_, in the same order. */
+  function planKeys(ps) {
+    var out = [], V = M.visibility, silent = isSilent(), behind = V.published && V.agencies > 1 && V.rank > 1, pk = ps && !few(ps) ? planPriceKey(ps.tierIndex) : null;
+    if (few(ps)) out.push({ k: 'few', who: 'both' }); else if (pk) out.push({ k: pk, who: 'owner' });
+    if (!V.published) out.push({ k: 'publish', who: 'agency' }); else if (behind) out.push({ k: 'visibility', who: 'agency' });
+    if (V.published && (silent || fading() || (ps && !few(ps) && ps.tierIndex <= 2 && weakInterest()))) out.push({ k: premium() ? 'presentationTop' : V.package === 'regular' && !behind ? 'presentation' : 'presentationOnly', who: 'agency' });
+    if (M.leads.total) out.push({ k: 'followUp', who: 'agency' });
+    out.push({ k: 'review', who: 'both' });
+    return out;
+  }
+  /** Time on the market and closings for the selection on screen (server: comparableStats_ and out.withdrawn). */
+  function selectionStats() {
+    var act = 0, gone = [], k = 0;
+    ROWS.forEach(function (r, i) { if (!selected[i] || !(r.w > 0)) return; k++; if (r.s) act++; else if (r.dom > 0) gone.push(r.dom); });
+    gone.sort(function (a, b) { return a - b; });
+    var h = gone.length >> 1;
+    return { n: k, active: act, withdrawn: k - act, daysN: gone.length, medianDays: gone.length < 3 ? null : Math.round(gone.length % 2 ? gone[h] : (gone[h - 1] + gone[h]) / 2) };
+  }
+  function withdrawnText(st) {
+    var W = D.priceTexts.withdrawn, mg = marginText();
+    return fill(tr(st.medianDays !== null ? (mg ? W : W.noClosings) : mg ? W.noDays : W.nothing), { days: st.medianDays, district: M.property.district, margin: mg, closings: M.closings.n });
   }
   /** Upper market price per m²: top of the range, capped like the server's target (priceTarget_). */
   function upperPrice(mk) { return Math.min(mk.p75, mk.ref * (1 + (SET.targetMaxDev || 0.065))); }
   /**
    * Same rule as the server (priceTarget_ and snapToSearch_): the upper market price; if that is not at least MIN_CUT below the
    * asking price, the smallest cut worth proposing while it stays at or above the market price, else the market price.
+   * After a long silence (settings.longSilence) the market price itself is proposed.
    * A proposal just above a usual search filter moves down to it when the step is small and it stays close to the market.
    */
   function targetValue(mk) {
     var P = M.property, cut = SET.minCut || 0.03, ok = function (t) { return t <= P.price - 5000 && (P.price - t) / P.price >= cut; };
-    var med = mk.ref * P.area, t = down5k(upperPrice(mk) * P.area);
-    if (!ok(t)) { var mc = down5k(P.price * (1 - cut)); t = mc >= down5k(med) && mc < t ? mc : down5k(med); }
+    var med = mk.ref * P.area, medR = round5k(med), L = M.leads, atMarket = L.daysSinceLast !== null && L.daysSinceLast >= (SET.longSilence || 90);
+    var t = atMarket ? medR : Math.max(down5k(upperPrice(mk) * P.area), medR);
+    if (!ok(t)) { var mc = down5k(P.price * (1 - cut)); t = mc >= medR && mc < t ? mc : medR; }
     if (!ok(t)) return null;
     var sb = searchBands(t);
     if (sb && sb.below && t > sb.below && (t - sb.below) / t <= 0.02 && sb.below >= med * 0.98) return sb.below;
@@ -211,7 +250,7 @@
     for (var g = 0; g <= 2; g++) {
       var y = pt + (H - pt - pb) * (1 - g / 2);
       out += '<line x1="' + pl + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="' + (g ? '#e7e1d7' : '#9aa0a5') + '" stroke-width="1"></line>' +
-        '<text x="' + (pl - 8) + '" y="' + (y + 4) + '" text-anchor="end">' + n(nice * g / 2) + '</text>';
+        '<text x="' + (pl - 8) + '" y="' + (y + 4) + '" text-anchor="end" aria-hidden="true">' + n(nice * g / 2) + '</text>';
     }
     weeks.forEach(function (w, i) {
       var h = (H - pt - pb) * w.v / nice, x = pl + i * step + (step - bw) / 2, y = H - pb - h;
@@ -220,7 +259,7 @@
       if (w.c > 0) out += '<circle cx="' + (x + bw / 2).toFixed(1) + '" cy="' + (y - 10).toFixed(1) + '" r="4" fill="' + BRASS + '" stroke="#faf8f4" stroke-width="2" aria-hidden="true" data-tip="' + esc(tip) + '"></circle>' +
         (w.c > 1 ? '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (y - 17).toFixed(1) + '" text-anchor="middle" aria-hidden="true" style="fill:' + BRASS_INK + ';font-weight:600">' + w.c + '</text>' : '');
     });
-    out += '<text x="' + pl + '" y="' + (H - 6) + '">' + esc(date(weeks[0].w, true)) + '</text><text x="' + W + '" y="' + (H - 6) + '" text-anchor="end">' + esc(date(weeks[weeks.length - 1].w, true)) + '</text>';
+    out += '<text x="' + pl + '" y="' + (H - 6) + '" aria-hidden="true">' + esc(date(weeks[0].w, true)) + '</text><text x="' + W + '" y="' + (H - 6) + '" text-anchor="end" aria-hidden="true">' + esc(date(weeks[weeks.length - 1].w, true)) + '</text>';
     return '<div class="chartbox"><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="group" aria-label="' + esc(u().s7) + '">' + out + '</svg>' +
       '<ul class="legend"><li><i style="background:' + NAVY + '"></i>' + esc(u().wViews) + '</li><li><i style="background:' + BRASS + ';border-radius:50%"></i>' + esc(u().wContacts) + '</li></ul></div>';
   }
@@ -303,13 +342,14 @@
       var rr = live ? 4 + 6 * r.w : 6;
       out += '<circle class="vis' + (on ? '' : ' off') + '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + rr.toFixed(1) + '" fill="' + (!on ? '#e2dcd2' : r.s ? NAVY : '#fff') + '" stroke="' + (on ? NAVY : '#b9b2a6') + '" stroke-width="1.6" fill-opacity=".9"></circle>' +
         // Invisible, larger target on top: at least 32 px across on screen, also on a phone
-        '<circle class="' + (live ? 'dot' : 'pt') + '" data-i="' + k + '"' + (live ? ' tabindex="' + (first ? 0 : -1) + '" role="button" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(tip) + '"' : '') + ' data-tip="' + esc(tip) + '"' +
+        '<circle class="' + (live ? 'dot' : 'pt') + '" data-i="' + k + '"' + (live ? ' tabindex="' + (first ? 0 : -1) + '" role="button" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(ui.cSel + ': ' + tip) + '"' : '') + ' data-tip="' + esc(tip) + '"' +
         ' cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + Math.max(rr, 16 * ms).toFixed(1) + '" fill="transparent"></circle>';
       if (live) first = false;
     });
     out += '<g class="home" aria-hidden="true"><rect x="' + (C - 8) + '" y="' + (C - 8) + '" width="16" height="16" transform="rotate(45 ' + C + ' ' + C + ')" fill="' + ALERT + '" stroke="#fff" stroke-width="2"></rect>' +
-      // Above the marker with a white halo: legible over any dot
-      '<text class="halo" x="' + C + '" y="' + (C - 14 - 2 * ms).toFixed(1) + '" text-anchor="middle" style="fill:' + ALERT + ';font-weight:600;' + fs + '">' + esc(ui.posYou) + '</text></g>';
+      // Above the marker on a light plate: legible over any dot (an outlined text would print twice in the PDF's text)
+      '<rect x="' + (C - (ui.posYou.length * 3.4 + 4) * ms).toFixed(1) + '" y="' + (C - 14 - 12 * ms).toFixed(1) + '" width="' + ((ui.posYou.length * 6.8 + 8) * ms).toFixed(1) + '" height="' + (14 * ms).toFixed(1) + '" rx="3" fill="#faf8f4" fill-opacity=".92"></rect>' +
+      '<text x="' + C + '" y="' + (C - 14 - 2 * ms).toFixed(1) + '" text-anchor="middle" style="fill:' + ALERT + ';font-weight:600;' + fs + '">' + esc(ui.posYou) + '</text></g>';
     // The "select a dot" instruction is for the screen only: the PDF has nothing to select
     // Touch screens tap twice (details, then include or exclude); a mouse or keyboard selects at once
     var coarse = !!(window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
@@ -320,28 +360,32 @@
 
   // ---------- scenarios ----------
   /**
-   * Current price, upper market price, market price and a competitive price. The upper market price is shown only
-   * when it is clearly above the market price ("slightly above" or more) and below the asking price; the competitive
+   * Current price, proposed price, market price and a competitive price. The proposed price is the very figure of the
+   * recommendation (targetValue), so it is always in the table when there is one; without a proposal, the upper market price is
+   * shown when it is clearly above the market price ("slightly above" or more) and below the asking price. The competitive
    * price only when it is below the asking price, and always "slightly below" the market (2-7 % under it after
    * rounding to 5,000 €). The simulation is added last: when it matches a row, that row is marked instead.
    */
   function scenarioRows(ps) {
     var P = M.property, mk = ps.mk, rows = [], marketP = round5k(mk.ref * P.area);
-    var add = function (key, price, always) {
+    // Two names for exactly the same price share a row; a row never shows a rounded version of somebody else's price
+    var add = function (key, price) {
       if (!(price > 0)) return null;
-      for (var i = 0; i < rows.length; i++) if (Math.abs(rows[i].price - price) < 2500) { if (always) { rows[i].also = rows[i].also || key; } return rows[i]; }
-      var r = { key: key, price: price }; rows.push(r); return r;
+      for (var i = 0; i < rows.length; i++) if (rows[i].price === price) { rows[i].also.push(key); return rows[i]; }
+      var r = { key: key, price: price, also: [] }; rows.push(r); return r;
     };
     add('scMarket', marketP);
-    add('scCurrent', P.price, true);
+    add('scCurrent', P.price);
+    var tv = ps.tierIndex >= 6 && !few(ps) ? targetValue(mk) : null;
+    if (tv) add('scTarget', tv);
     var high = down5k(upperPrice(mk) * P.area);
-    if (high > marketP + 2500 && high < P.price - 2500 && high / P.area / mk.ref - 1 >= 0.02) add('scHigh', high);
+    if (!tv && !few(ps) && high > marketP + 2500 && high < P.price - 2500 && high / P.area / mk.ref - 1 >= 0.02) add('scHigh', high);
     var quick = competitive(mk);
-    if (quick && quick < P.price - 2500) add('scQuick', quick);
+    if (quick && quick < P.price - 2500 && quick !== tv && quick !== marketP) add('scQuick', quick);
     if (Math.abs(simPrice - P.price) >= 1000) {
       var hit = null;
-      for (var i = 0; i < rows.length; i++) if (Math.abs(rows[i].price - simPrice) < 2500) hit = rows[i];
-      if (hit) hit.sim = true; else rows.push({ key: 'scSim', price: simPrice });
+      for (var i = 0; i < rows.length; i++) if (rows[i].price === simPrice) hit = rows[i];
+      if (hit) hit.sim = true; else rows.push({ key: 'scSim', price: simPrice, also: [] });
     }
     rows.sort(function (a, b) { return b.price - a.price; });
     return rows;
@@ -355,20 +399,22 @@
     return t >= lo && t <= hi ? t : null;
   }
   function scenarios(ps) {
-    var ui = u(), rows = scenarioRows(ps), hasTime = !!M.absorption;
+    var ui = u(), rows = scenarioRows(ps), hasTime = !!M.absorption, approx = false;
     var body = rows.map(function (r) {
       var pos = positionFor(r.price, ps.mk), sb = searchBands(r.price), t = hasTime ? timeFor(pos.dev) : null;
-      var cls = r.key === 'scCurrent' || r.also === 'scCurrent' ? 'cur' : r.key === 'scSim' || r.sim ? 'sim-row' : '';
-      var name = ui[r.key] + (r.also === 'scCurrent' ? ' · ' + ui.scCurrent.toLowerCase() : '') + (r.sim ? ui.scSimToo : '');
+      if (t && t.approx) approx = true;
+      var keys = [r.key].concat(r.also), is = function (k) { return keys.indexOf(k) >= 0; };
+      var cls = is('scCurrent') ? 'cur' : is('scSim') || r.sim ? 'sim-row' : is('scTarget') ? 'target' : '';
+      var name = ui[r.key] + r.also.map(function (k) { return ' · ' + ui[k].toLowerCase(); }).join('') + (r.sim ? ui.scSimToo : '');
       return '<tr class="' + cls + '"><th scope="row" class="l">' + esc(name) + '</th><td><b>' + n(r.price) + ' €</b><div class="sub nar">' + esc(signed(pos.dev)) + '</div></td>' +
         '<td class="c-vs"><span class="sw" style="background:' + pos.tier.color + '"></span>' + esc(signed(pos.dev)) + '<div class="sub">' + esc(tr(pos.tier.label)) + '</div></td>' +
         '<td>' + esc(moreThan(pos.k)) + '</td>' +
-        (hasTime ? '<td>' + (t === null ? '—' : n(t) + ' ' + esc(ui.daysUnit)) + '</td>' : '') +
+        (hasTime ? '<td>' + (t === null ? '—' : esc(timeText(t) + ' ' + ui.daysUnit)) + '</td>' : '') +
         '<td>' + (sb ? n(sb.band) + ' €' : '—') + '</td></tr>';
     }).join('');
     // The footnote explains only the rows on screen
-    var has = function (k) { return rows.some(function (r) { return r.key === k; }); }, capv = { cap: pct(100 * (SET.targetMaxDev || 0.065)) };
-    var foot = (has('scHigh') ? fill(ui.scNoteHigh, capv) + ' ' : '') + (has('scQuick') ? ui.scNoteQuick + ' ' : '') + ui.scNote + (hasTime ? ui.scNoteTime : '');
+    var has = function (k) { return rows.some(function (r) { return r.key === k || r.also.indexOf(k) >= 0; }); }, capv = { cap: pct(100 * (SET.targetMaxDev || 0.065)) };
+    var foot = (has('scTarget') ? ui.scNoteTarget + ' ' : '') + (has('scHigh') ? fill(ui.scNoteHigh, capv) + ' ' : '') + (has('scQuick') ? ui.scNoteQuick + ' ' : '') + ui.scNote + (hasTime ? ui.scNoteTime + (approx ? ui.scNoteApprox : '') : '');
     return '<p class="scroll-hint">' + esc(ui.scrollHint) + '</p><div class="tbl-wrap scen" tabindex="0" role="region" aria-label="' + esc(ui.sScen) + '"><table><caption class="sr">' + esc(ui.sScen) + '</caption><thead><tr><th class="l" scope="col">' + esc(ui.cScen) + '</th><th scope="col">' + esc(ui.scPrice) + '</th><th scope="col" class="c-vs">' + esc(ui.scVs) + '</th><th scope="col">' + esc(ui.scMore) + '</th>' +
       (hasTime ? '<th scope="col">' + esc(ui.scTime) + '</th>' : '') + '<th scope="col">' + esc(ui.scFilter) + '</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
       '<p class="hint note-print">' + esc(foot) + '</p>';
@@ -409,14 +455,17 @@
       '<div class="date">' + esc(ui.reportDate) + '<b>' + esc(date(M.generatedOn)) + '</b>' + esc(ui.agentLabel) + ': ' + esc(P.agent) +
       (P.agentEmail || P.agentPhone ? '<span class="contact">' + (P.agentPhone ? esc(P.agentPhone) : '') + (P.agentEmail && P.agentPhone ? ' · ' : '') +
         (P.agentEmail && /^[^\s@<>"']+@[^\s@<>"']+$/.test(P.agentEmail) ? '<a href="mailto:' + esc(P.agentEmail) + '">' + esc(P.agentEmail) + '</a>' : '') + '</span>' : '') + '</div></div></header>';
-    h += '<div class="tiles">' + tile(ui.kAsking, n(P.price), '€') + tile(ui.kUnit, n(P.unit), '€/m²') + tile(ui.kDays, n(P.daysOnMarket)) +
+    h += '<div class="tiles">' + tile(ui.kAsking, n(P.price), '€') + tile(ui.kUnit, n(P.unit), '€/m²') + tile(P.published ? ui.kDays : ui.kDaysPortfolio, n(P.daysOnMarket)) +
       tile(ui.kLeads, n(L.total)) + tile(ui.kLastLead, n(L.daysSinceLast), '', silent ? 'alert' : '') + '</div>';
     h += '<div class="edit-banner" role="status"><span>' + esc(ui.editOn) + '</span><button type="button" data-act="reset">' + esc(ui.reset) + '</button></div>';
+    // Not the report as it was made: said here and in the PDF
+    var allN = ROWS.filter(function (r) { return r.w > 0; }).length;
+    if (partial) h += '<p class="edited-note custom-note">' + esc(ps ? fill(ui.customNote, { n: ps.mk.n, all: allN }) : ui.customNone) + '</p>';
     // With a partial selection the price texts follow the selection, so the agent's edits of them are not on screen: say so
     if (hasEdits()) h += '<p class="edited-note">' + esc(ui.edited + (partial ? ' ' + ui.editedHidden : '')) + '</p>';
 
     // Summary: three key points, what works, the recommendation
-    var pPrice = ps ? { c: ps.tier.color, v: tr(ps.tier.label), d: fill(ui.kpDiff, { sign: sign(ps.dev), pct: pct(Math.abs(ps.dev) * 100) }) }
+    var pPrice = ps ? { c: ps.tier.color, v: tr(ps.tier.label), d: fill(ui.kpDiff, { sign: sign(ps.dev), pct: pct(Math.abs(ps.dev) * 100) }) + (few(ps) ? ui.kpIndicative : '') }
                     : { c: '#9aa0a5', v: ui.kpNotAssessed, d: Pr.published ? '' : cap(tr(Pr.reason)) + '.' };
     var pInt = { c: silent ? ALERT : NAVY, v: L.total ? leadsWord(L.total) : ui.kpNone, d: L.total && L.daysSinceLast !== null ? fill(ui.kpLast, { ago: ago(L.daysSinceLast) }) : '' };
     var ladder = V.agencies <= 1 ? ui.ladderSole : fill(V.rank === 1 ? ui.ladderFirst : ui.ladderCap, { rank: V.rank, n: V.agencies });
@@ -439,7 +488,7 @@
       var lad = ''; for (var i = 1; i <= Math.min(V.agencies, 8); i++) lad += '<span class="' + (i === V.rank ? 'us' : '') + '">' + i + '</span>';
       vis = '<div class="ladder" aria-hidden="true">' + lad + '</div><div class="ladder-cap">' + esc(ladder) + '</div>';
     }
-    h += sec('visibility', ui.s2, V.published && V.agencies > 1 ? ui.d2 : ui.d2Sole, vis + editable('visibility', T('visibility')));
+    h += sec('visibility', ui.s2, !V.published ? ui.d2Unpublished : V.agencies > 1 ? ui.d2 : ui.d2Sole, vis + editable('visibility', T('visibility')));
     h += sec('interest', ui.s3, V.published ? ui.d3 : ui.d3Unpublished, (L.total ? sourceBars(L.bySource) : '') + editable('leads', T('leads')));
 
     var priceSec = secNo + 1;
@@ -457,6 +506,8 @@
       h += sec('scenarios', ui.sScen, ui.dScen, '<div id="scen">' + scenarios(ps) + '</div>');
     } else if (Pr.published && M.comparables) {
       h += sec('price', ui.s4, ui.d4, '<div class="note empty"><p class="t">' + esc(fill(ui.recalc, { n: 0, ref: '—' })) + '</p><button type="button" data-act="all">' + esc(ui.selectAll) + '</button></div>');
+      // The section stays (empty), so the ones after it keep their number while the reader clears and picks homes
+      h += sec('scenarios', ui.sScen, ui.dScen, '<div class="note"><p class="t">' + esc(fill(ui.selectSome, { sec: comparablesSec() })) + '</p></div>');
     } else h += sec('price', ui.s4, ui.d4Held, '<div class="note">' + editable('price', T('price')) + '</div>');
 
     if (M.comparables) {
@@ -466,13 +517,14 @@
         if (x === null || x === undefined) return 1; if (y === null || y === undefined) return -1;
         return (x < y ? -1 : x > y ? 1 : a - b) * sortDir;
       });
+      var hasCond = ROWS.some(function (r) { return r.c; });
       var rows = idx.map(function (k) {
         var r = ROWS[k], url = safeUrl(r.l), wp = Math.round(100 * r.w);
         // Price withheld: no adjusted price or weight columns (they would rebuild the figure the report does not stand behind)
         return '<tr class="' + (selected[k] ? '' : 'off') + '" data-row="' + k + '">' + (Pr.published ? '<td><input type="checkbox" data-i="' + k + '"' + (selected[k] ? ' checked' : '') + ' aria-label="' + esc(ui.cSel + ': ' + n(r.p) + ' €, ' + n(r.a) + ' m²') + '"></td>' : '') +
-          '<td>' + esc(km(r.d)) + '</td><td>' + n(r.a) + '</td><td>' + (r.r > 0 ? r.r : '—') + '</td><td>' + n(r.p) + '</td><td>' + n(r.u) + '</td>' + (Pr.published ? '<td><b>' + n(r.j) + '</b></td>' : '') + '<td>' + (r.dom ? n(r.dom) : '—') + '</td>' +
+          '<td>' + esc(km(r.d)) + '</td><td>' + n(r.a) + '</td><td>' + (r.r > 0 ? r.r : '—') + '</td><td>' + n(r.p) + '</td><td>' + n(r.u) + '</td>' + (Pr.published ? '<td><b>' + n(r.j) + '</b></td>' : '') + (hasCond ? '<td class="l">' + (r.c ? esc(ui['cond_' + r.c]) : '—') + '</td>' : '') + '<td>' + (r.dom ? n(r.dom) : '—') + '</td>' +
           '<td class="l">' + esc(r.s ? ui.active : ui.withdrawn) + (url ? ' · <a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(fill(ui.openLabel, { p: n(r.p), a: n(r.a) })) + '">' + esc(ui.open) + '</a>' : '') + '</td>' +
-          (Pr.published ? '<td class="l"><span class="wbar" aria-hidden="true" style="width:' + Math.round(6 + 54 * r.w) + 'px"></span><span class="sr">' + wp + ' %</span></td>' : '') + '</tr>';
+          (Pr.published ? '<td class="l"><span class="wbar" aria-hidden="true" style="width:' + Math.round(6 + 40 * r.w) + 'px"></span><span class="sr">' + wp + ' %</span></td>' : '') + '</tr>';
       }).join('');
       var th = function (key, label, cls) {
         var on = sortKey === key, aria = on ? (sortDir > 0 ? 'ascending' : 'descending') : 'none';
@@ -481,24 +533,25 @@
       var R0 = market();
       var flt = function (k, label) { return '<button type="button" data-filter="' + k + '" aria-pressed="' + (filter === k) + '" class="' + (filter === k ? 'on' : '') + '">' + esc(label) + '</button>'; };
       var diff = R0 && !R0.all && Pr.referenceExact ? R0.ref / Pr.referenceExact - 1 : null;
-      h += sec('comparables', ui.s5, Pr.published ? ui.d5 : Pr.reasonKey === 'large' ? ui.d5HeldLarge : ui.d5Held, editable('comparables', T('comparables')) + map() +
+      h += sec('comparables', ui.s5, Pr.published ? ui.d5 : Pr.reasonKey === 'large' ? ui.d5HeldLarge : ui.d5Held, (partial ? '<p class="t">' + esc(T('comparables') + (ps ? fill(ui.customHomes, { n: ps.mk.n }) : '')) + '</p>' : editable('comparables', T('comparables'))) + map() +
         (Pr.published ? '<div class="recalc"><span class="msg" id="recalc" aria-live="polite">' + esc(fill(ui.recalc, { n: R0 ? R0.n : 0, ref: R0 ? n(R0.ref) : '—' }) +
-          (diff !== null ? fill(ui.recalcDiff, { sign: sign(diff), pct: pct(Math.abs(diff) * 100), all: ROWS.filter(function (r) { return r.w > 0; }).length }) : '')) + '</span>' +
+          (diff !== null ? fill(Math.abs(diff) < 0.0005 ? ui.recalcSame : ui.recalcDiff, { sign: sign(diff), pct: pct(Math.abs(diff) * 100), all: ROWS.filter(function (r) { return r.w > 0; }).length }) : '')) + '</span>' +
           '<button type="button" data-act="all">' + esc(ui.selectAll) + '</button><button type="button" data-act="none">' + esc(ui.selectNone) + '</button></div>' : '') +
         '<div class="filters" role="group" aria-label="' + esc(ui.fltLabel) + '">' + flt('all', ui.fltAll) + flt('active', ui.fltActive) + flt('withdrawn', ui.fltWithdrawn) + '<span class="cap">' + esc(ui.sortHint) + '</span></div>' +
-        '<p class="scroll-hint">' + esc(ui.scrollHint) + '</p><div class="tbl-wrap' + (Pr.published ? '' : ' ro') + '" tabindex="0" role="region" aria-label="' + esc(ui.s5) + '"><table><caption class="sr">' + esc(ui.s5) + '</caption><thead><tr>' + (Pr.published ? '<th scope="col">' + esc(ui.cSel) + '</th>' : '') + th('d', ui.cDist) + th('a', ui.cArea) + th('r', ui.cRooms) + th('p', ui.cPrice) + th('u', ui.cUnit) + (Pr.published ? th('j', ui.cAdj) : '') + th('dom', ui.cDays) +
+        '<p class="scroll-hint">' + esc(ui.scrollHint) + '</p><div class="tbl-wrap cmp' + (Pr.published ? '' : ' ro') + '" tabindex="0" role="region" aria-label="' + esc(ui.s5) + '"><table><caption class="sr">' + esc(ui.s5) + '</caption><thead><tr>' + (Pr.published ? '<th scope="col">' + esc(ui.cSel) + '</th>' : '') + th('d', ui.cDist) + th('a', ui.cArea) + th('r', ui.cRooms) + th('p', ui.cPrice) + th('u', ui.cUnit) + (Pr.published ? th('j', ui.cAdj) : '') + (hasCond ? th('c', ui.cCond, 'l') : '') + th('dom', ui.cDays) +
           th('s', ui.cStatus, 'l') + (Pr.published ? th('w', ui.cWeight, 'l') : '') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
         (Pr.published ? '<p class="hint screen-only">' + esc(ui.tableHint) + '</p>' : ''));
-      var st = M.comparables.stats, cl = M.closings, A = M.absorption;
+      // With homes unticked these figures follow the selection too
+      var st = partial ? selectionStats() : M.comparables.stats, cl = M.closings, A = M.absorption;
       // Only the figures there are: no empty "—" tile
       var t6 = [st.medianDays === null ? '' : tile(ui.t6Days, n(st.medianDays), ui.daysUnit, '', esc(fill(ui.t6DaysSub, { n: st.daysN || st.withdrawn }))),
         cl.margin === null ? '' : tile(ui.t6Disc, pct(cl.margin) + ' %', '', '', esc(fill(ui.t6DiscSub, { n: cl.n }))),
-        tile(ui.t6Homes, n(st.n), '', '', esc(fill(ui.t6HomesSub, { a: st.active, w: st.withdrawn })))].filter(Boolean);
+        tile(ui.t6Homes, n(st.n), '', '', !st.n ? '' : esc(!st.withdrawn ? ui.t6HomesAll : !st.active ? ui.t6HomesGone : fill(ui.t6HomesSub, { a: st.active, w: st.withdrawn })))].filter(Boolean);
       h += sec('time', ui.s6, ui.d6, '<div class="grid' + Math.max(t6.length, 2) + '">' + t6.join('') + '</div>' +
         (A ? '<div class="' + (A.stillGap ? 'grid3' : 'grid2') + '">' + tile(ui.abInLine, n(A.inLine.medianDays), ui.daysUnit, '', esc(fill(ui.abDaysSub, { n: A.inLine.sold }))) +
           tile(ui.abAbove, n(A.above.medianDays), ui.daysUnit, 'alert', esc(fill(ui.abDaysSub, { n: A.above.sold }))) +
           (A.stillGap ? tile(ui.abStill, A.above.stillPct + ' %', '', '', esc(fill(ui.abStillSub, { s: A.above.stillForSale, n: A.above.n }))) : '') + '</div>' + editable('absorption', T('absorption')) : '') +
-        editable('withdrawn', T('withdrawn')));
+        (partial ? '<p class="t">' + esc(withdrawnText(st)) + '</p>' : editable('withdrawn', T('withdrawn'))));
     }
     h += sec('online', ui.s7, M.portal.weeks.length ? fill(ui.d7, { w: M.portal.weeks.length }) : '', weeklyBars(M.portal.weeks) + editable('portal', T('portal')));
     var ag = [[ui.aViewings, M.agent.viewings], [ui.aExposes, M.agent.exposes], [ui.aLeads, M.agent.leads]].filter(function (x) { return x[1] > 0; });
@@ -508,10 +561,11 @@
     var who = { owner: ui.whoOwner, agency: ui.whoAgency, both: ui.whoBoth };
     var steps = (M.plan || []).map(function (s, i) { return { who: s.who, k: s.k, text: plan[i], i: i }; });
     if (partial) {
-      // The price step follows the selection on screen (same rule as the server's actionPlan_); the steps are not editable then
-      steps = steps.filter(function (s) { return !/^price/.test(s.k); });
-      var pk = ps ? planPriceKey(ps.tierIndex) : null;
-      if (pk) steps.unshift({ who: 'owner', k: pk, i: -1, text: fill(tr(D.plan[pk]), { target: targetFor(ps.mk), d: L.daysSinceLast, date: date(M.nextReview), where: tr(D.recs.where[whereFor(ps.mk)]), margin: marginText() }) });
+      // The steps follows the selection on screen (same rule as the server's actionPlan_); the steps are not editable then
+      steps = planKeys(ps).map(function (s) {
+        return { who: s.who, k: s.k, i: -1, text: s.k === 'few' ? fill(ui.fewPlan, { min: MIN_N }) : fill(tr(D.plan[s.k]), { target: ps ? targetFor(ps.mk) : '', n: L.total, d: L.daysSinceLast, date: date(M.nextReview),
+          where: ps ? tr(D.recs.where[whereFor(ps.mk)]) : '', margin: marginText() }) };
+      });
     }
     h += sec('plan', ui.sPlan, ui.dPlan, '<ol class="plan">' + steps.map(function (s) {
       return '<li><span class="who who-' + s.who + '">' + esc(who[s.who]) + '</span>' + (partial ? '<span class="t">' + esc(s.text) + '</span>' : editable('plan' + s.i, s.text, 'span')) + '</li>';
@@ -521,7 +575,7 @@
       // The simulator question is for the screen only (the PDF has no simulator)
       // "Lowering the price" only when a cut is on the table; "days without enquiries" only when the listing has gone quiet
       (ps || (Pr.published && M.comparables) ? ui.faq : ui.faqNoPrice).filter(function (q) {
-        return (q[2] !== 'cut' || (ps ? ps.tierIndex : Pr.tier) >= 5) && (q[2] !== 'days' || silent);
+        return (q[2] !== 'cut' || (ps ? ps.tierIndex : Pr.tier) >= 6) && (q[2] !== 'days' || silent);
       }).map(function (q) { return '<details' + (q[2] === 'sim' ? ' class="screen-only"' : '') + '><summary>' + esc(q[0]) + '</summary><p>' + esc(fill(q[1], { sim: priceSec, time: M.absorption ? ui.faqTime : '', reason: Pr.published ? '' : tr(Pr.reason) })) + '</p></details>'; }).join('') + '</section>';
     h += '<section id="glossary" aria-labelledby="h-gl"><header><div class="num" aria-hidden="true">i</div><div><h2 id="h-gl">' + esc(ui.gTitle) + '</h2><p>' + esc(ui.gSub) + '</p></div></header><dl class="glossary">' +
       ui.g.filter(function (g) { return g[2] !== 'price' || Pr.published; }).map(function (g) { return '<div><dt>' + esc(g[0]) + '</dt><dd>' + esc(g[1]) + '</dd></div>'; }).join('') + '</dl></section>';
@@ -570,7 +624,7 @@
     document.getElementById('simo').innerHTML = nb(typo(tile(ui.simPrice, n(simPrice), '€') + tile(ui.kDiff, esc(signed(pos.dev))) +
       tile(ui.simPosition, '<span class="sw" style="background:' + pos.tier.color + '"></span><span class="lbl">' + esc(tr(pos.tier.label)) + '</span>') +
       tile(ui.simMore, esc(moreThan(pos.k))) +
-      (t !== null ? tile(ui.simTime, n(t), ui.daysUnit) : '') + (sb ? tile(ui.simFilter, n(sb.band), '€') : '')));
+      (t !== null ? tile(ui.simTime, esc(timeText(t)), ui.daysUnit) : '') + (sb ? tile(ui.simFilter, n(sb.band), '€') : '')));
     document.getElementById('sims').textContent = nb(typo(searchLine(simPrice)));
   }
   function updateSimViews() {
@@ -596,7 +650,8 @@
   // Always inside the window: to the left of the pointer near the right edge, above it near the bottom
   // above: over the element (chart bars), so the tip never covers the bar it describes
   function showTip(t, x, y, above) {
-    tip.textContent = typo(t); tip.style.opacity = 1;
+    // Measured at the corner first: near an edge the browser would wrap it to the space left there
+    tip.textContent = typo(t); tip.style.left = '0px'; tip.style.top = '0px'; tip.style.opacity = 1;
     var w = tip.offsetWidth, hgt = tip.offsetHeight, W = window.innerWidth, H = window.innerHeight;
     tip.style.left = Math.max(8, Math.min(x + 12, W - w - 8)) + 'px';
     tip.style.top = (above && y - hgt - 10 >= 8 ? y - hgt - 10 : Math.max(8, y + 14 + hgt > H - 8 ? y - hgt - 10 : y + 14)) + 'px';
@@ -611,6 +666,7 @@
   document.addEventListener('mousemove', function (e) {
     var t = e.target.closest && e.target.closest('[data-tip]');
     if (!t) { tip.style.opacity = 0; return; }
+    if (t.matches && t.matches('circle.dot, circle.pt')) t = nearestDot(e, t);
     if (t.matches && t.matches('rect.b')) { var r = t.getBoundingClientRect(); showTip(t.getAttribute('data-tip'), e.clientX, r.top, true); return; }
     showTip(t.getAttribute('data-tip'), e.clientX, e.clientY);
   });
@@ -621,12 +677,23 @@
     showTip(t.getAttribute('data-tip'), b.left + b.width / 2, bar ? b.top : b.bottom, bar);
   });
   document.addEventListener('focusout', function () { tip.style.opacity = 0; });
+  /** Close homes have overlapping targets on a phone: the dot whose centre is nearest to the pointer is the one meant. */
+  function nearestDot(e, dot) {
+    if (!e.clientX && !e.clientY) return dot;
+    var best = dot, bestD = Infinity;
+    Array.prototype.forEach.call(dot.parentNode.querySelectorAll('circle.dot, circle.pt'), function (c) {
+      var b = c.getBoundingClientRect(), dx = b.left + b.width / 2 - e.clientX, dy = b.top + b.height / 2 - e.clientY, d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = c; }
+    });
+    return best;
+  }
   function toggle(i) { selected[i] = !selected[i]; armed = null; render(); }
   // Touch: the first tap on a dot shows its details, the second one includes or excludes it (a mouse has hover for the details)
   document.addEventListener('pointerdown', function (e) { lastPointer = e.pointerType || 'mouse'; }, true);
   document.addEventListener('click', function (e) {
     var dot = e.target.closest && e.target.closest('circle.dot');
     if (dot) {
+      dot = nearestDot(e, dot);
       var di = +dot.getAttribute('data-i');
       if (lastPointer === 'touch' && armed !== di) {
         armed = di; var b = dot.getBoundingClientRect();
@@ -667,7 +734,10 @@
   document.addEventListener('change', function (e) {
     if (e.target.matches('input[type=checkbox][data-i]')) { selected[+e.target.dataset.i] = e.target.checked; render(); }
   });
-  document.addEventListener('input', function (e) { if (e.target.id === 'simr') { simPrice = +e.target.value; updateSimViews(); } });
+  document.addEventListener('input', function (e) { if (e.target.id === 'simr') {
+    // The slider moves in steps of 5,000 €: the step nearest to the asking price is the asking price itself
+    var v = +e.target.value; simPrice = Math.abs(v - M.property.price) <= 2500 ? M.property.price : v; updateSimViews();
+  } });
   // Printing: every answer of the FAQ open, no edit outlines
   var openBefore = [];
   window.addEventListener('beforeprint', function () {

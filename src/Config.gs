@@ -35,7 +35,7 @@ var CONFIG_DEFAULTS_ = {
   BCC_BY_RECIPIENT: {},
   TEST_MODE: false,               // everything to TEST_EMAIL, no CC/BCC, subject tagged [TEST]
   TEST_EMAIL: 'qa@brisahomes.example',
-  TEST_MAX_PROPERTIES: 0,         // >0: only the first N properties of the sweep
+  TEST_MAX_PROPERTIES: 0,         // >0 and only with TEST_MODE: the first N properties of the sweep
   // Form abuse limits: one report per property and requester per day; at most this many form reports a day (the rest wait for tomorrow)
   MAX_FORM_REPORTS_PER_DAY: 60,
   MAX_FORM_REPORTS_PER_REQUESTER: 15,
@@ -58,7 +58,10 @@ var CONFIG_DEFAULTS_ = {
   EDIT_KEY: '',                   // unlocks edit mode in the HTML report (cosmetic, not security; never reuse a real password). Empty: no edit mode. Script Properties (EDIT_KEY) take precedence
   LISTING_LINKS: true,            // "View" links to the live listings in the comparables table (the demo turns them off: its URLs are fictitious)
   LISTING_URL_PATTERN: 'https://portal.example/listing/{id}',   // the main portal's listing page; {id} = portal ad id. Empty: the feed's own URL
-  NEXT_REVIEW_DAYS: 14,           // the report proposes reviewing the situation again after this many days
+  NEXT_REVIEW_DAYS: 14,           // the report proposes reviewing the situation again after this many days (the next working day)
+  // Days the review never lands on: 'MM-DD' every year or 'YYYY-MM-DD' once. Spain's national holidays; add the regional and local ones
+  HOLIDAYS: ['01-01', '01-06', '05-01', '08-15', '10-12', '11-01', '12-06', '12-08', '12-25'],
+  LONG_SILENCE_DAYS: 90,          // after this many days without an enquiry the price proposed is the market price, not the upper market price
   // Maximum-price filters buyers usually pick on portals: [up to this price, step]. The last step has no limit (null).
   SEARCH_PRICE_STEPS: [[400000, 20000], [1000000, 50000], [null, 250000]],
   MARKET_WITHDRAWN_MONTHS: 6,     // withdrawn listings younger than this count as comparables

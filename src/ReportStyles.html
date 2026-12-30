@@ -1,4 +1,4 @@
-:root{
+:root{color-scheme:only light;
   --ink:#1b232a;--navy:#17324a;--navy-soft:#e8edf2;--brass:#a07a45;--brass-soft:#e9dcc6;--brass-bg:#f7f1e7;
   --paper:#f3f0ea;--card:#fff;--tile:#faf8f4;--muted:#5a6168;--faint:#6b7177;--brass-ink:#7f5f33;--line:#e2dcd2;--line-soft:#eee9e1;--alert:#8f3b2e;
   --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
@@ -95,13 +95,13 @@ p.t{margin:0 0 16px;font-size:15.5px;line-height:1.7}
 .scen tbody tr:nth-child(even) th{background:#fcfbf9}
 .tbl-wrap.scen th:first-child,.tbl-wrap.scen td:first-child,.tbl-wrap.scen:not(.ro) th:first-child{text-align:left;width:auto;min-width:140px}
 .scen tr.cur td,.scen tr.cur th{background:#fbf3f1!important}
+.scen tr.target th,.scen tr.target td{font-weight:600}
 .scen tr.sim-row td,.scen tr.sim-row th{background:var(--brass-bg)!important}
 /* map */
-.mapbox{display:grid;grid-template-columns:1fr 1.25fr;gap:24px;align-items:start;border:1px solid var(--line-soft);border-radius:var(--r);background:var(--tile);padding:18px 20px;margin:0 0 18px}
+.mapbox{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:24px;align-items:start;border:1px solid var(--line-soft);border-radius:var(--r);background:var(--tile);padding:18px 20px;margin:0 0 18px}
 .map{width:100%;height:auto;display:block;max-width:440px;justify-self:center}
 .map .dot{cursor:pointer}.map .dot:hover,.map .dot:focus{stroke:var(--brass);stroke-width:3;outline:none}
 .map .vis,.map .home{pointer-events:none}
-.map .halo{paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
 /* table controls */
 .filters{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
 .filters button{min-height:32px;border:1px solid var(--line);background:#fff;border-radius:3px;padding:4px 10px;font:inherit;font-size:12.5px;color:var(--navy);cursor:pointer}
@@ -154,8 +154,9 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .scale .mk{position:absolute;top:-34px;transform:translateX(-50%);text-align:center;font-size:12px;font-weight:600;white-space:nowrap;background:var(--ink);color:#fff;padding:2px 8px;border-radius:3px}
 .scale .mk:after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:5px solid transparent;border-top-color:var(--ink)}
 .scale .ends{position:relative;height:16px;font-size:11px;letter-spacing:.08em;color:var(--muted);margin-top:8px;text-transform:uppercase}
-.scale .ends span{position:absolute;top:0;white-space:nowrap}
-.scale .ends .lo{left:0;text-align:left}.scale .ends .hi{right:0;text-align:right}.scale .ends .mid{transform:translateX(-50%)}
+/* Only the three direct labels are positioned: the long/short variants inside them stay in the flow, or the label would have no width */
+.scale .ends>span{position:absolute;top:0;white-space:nowrap}
+.scale .ends>.lo{left:0;text-align:left}.scale .ends>.hi{right:0;text-align:right}.scale .ends>.mid{transform:translateX(-50%)}
 .sim{border:1px solid var(--line);border-radius:var(--r);padding:20px 24px;margin-top:20px}
 .sim .h{font-family:var(--serif);font-size:18px}
 .sim .help{font-size:13px;color:var(--muted);margin-top:2px}
@@ -175,6 +176,8 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
 th{position:sticky;top:0;background:#f4f1ec;font-weight:600;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);text-align:right;padding:11px 12px;border-bottom:1px solid var(--line);z-index:1}
 td{padding:9px 12px;border-bottom:1px solid var(--line-soft);text-align:right;white-space:nowrap}
+/* Eleven columns: tighter cells, so the table fits a tablet without sideways scroll */
+.cmp th,.cmp td{padding-left:7px;padding-right:7px}.cmp th{letter-spacing:.04em}.cmp th.srt{padding:0}.cmp th.srt button.sort{padding:11px 7px}
 tbody tr:nth-child(even) td{background:#fcfbf9}
 .tbl-wrap:not(.ro):not(.scen) th:first-child,.tbl-wrap:not(.ro):not(.scen) td:first-child{text-align:center;width:48px}
 th.l,td.l{text-align:left}
@@ -192,7 +195,7 @@ svg text{font:11px var(--sans);fill:var(--muted)}
 .chart rect.b:hover{fill:var(--brass)}
 .legend{display:flex;gap:22px;justify-content:center;font-size:12px;color:var(--muted);margin:8px 0 6px;padding:0;list-style:none}
 .legend i{display:inline-block;width:10px;height:10px;margin-right:7px;vertical-align:-1px;border-radius:2px}
-.tip{position:fixed;pointer-events:none;background:var(--ink);color:#fff;font-size:12px;padding:7px 10px;border-radius:3px;opacity:0;transition:opacity .1s;z-index:9}
+.tip{position:fixed;pointer-events:none;background:var(--ink);color:#fff;font-size:12px;padding:7px 10px;border-radius:3px;opacity:0;transition:opacity .1s;z-index:9;width:max-content;max-width:min(340px,calc(100vw - 16px));overflow-wrap:anywhere}
 
 /* glossary */
 .glossary{display:grid;grid-template-columns:1fr 1fr;gap:12px 28px;margin:0}
@@ -217,13 +220,15 @@ footer .wm{font-family:var(--serif);letter-spacing:.3em;text-transform:uppercase
   section,.summary{padding:22px 20px}
   .points,.grid3,.grid2,.glossary{grid-template-columns:1fr}
   .sim .out{grid-template-columns:1fr 1fr}
-  .mapbox{grid-template-columns:1fr}
   .plan li{grid-template-columns:1fr;gap:6px}.who{justify-self:start}
   .hbar{grid-template-columns:120px 1fr 64px;gap:10px;font-size:13px}.hbar>span:first-child{overflow-wrap:anywhere}
   .ladder span{width:36px;height:36px}
   footer{flex-direction:column}
   /* iOS zooms into controls with text under 16 px */
   input,select,textarea{font-size:16px}
+}
+@media screen and (max-width:900px){
+  .mapbox{grid-template-columns:1fr}
 }
 /* Below about 1040 px the long end labels could run into "In line": short ones */
 @media screen and (max-width:1040px){
