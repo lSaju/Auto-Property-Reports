@@ -1439,6 +1439,38 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     assert.match(renderClient(G.renderReport_(pub[0])), /data-sort="c">Condition/);
   });
   test('root page: description and link preview, like the demo page', () => { for (const k of ['name="description"', 'og:image"', 'og:title', 'twitter:card']) assert.ok(src('index.html').includes(k), k); });
+  const DOCS = ['docs/ARCHITECTURE.md', 'docs/es/ARQUITECTURA.md'];
+  test('docs: the test count and the version are the real ones everywhere', () => {
+    const n = src('tests/run.mjs').split('\n').filter(l => /^\s*test\(/.test(l)).length;
+    for (const f of [...DOCS, 'README.md', 'README.es.md', 'llms.txt']) {
+      const said = [...src(f).matchAll(/(\d+) (?:tests|pruebas)\b/g)].map(m => +m[1]);
+      assert.ok(said.length && said.every(x => x === n), f + ' says ' + said + ', there are ' + n);
+    }
+    assert.equal(src('docs/CHANGELOG.md').match(/^## (\S+)/m)[1], JSON.parse(src('package.json')).version);
+  });
+  test('docs: outbox columns and request statuses listed as the code writes them', () => {
+    for (const f of DOCS) { assert.ok(src(f).includes('`' + G.OUTBOX_HEADERS.join(', ') + '`'), f + ' columns'); assert.ok(src(f).includes('*' + G.REQ_STATUS.ERROR + '*'), f + ' Error status'); }
+  });
+  test('docs: the deployment keeps the manifest, names every credential and fixed name, and ends with a go-live step', () => {
+    for (const f of DOCS) {
+      const d = src(f);
+      assert.doesNotMatch(d, /clasp clone <|--rootDir/, f + ': clasp clone would overwrite appsscript.json');
+      for (const k of ['clasp login', 'script.google.com/home/usersettings', '"rootDir":"src"', '.claspignore', 'Header Auth', 'Google Sheets', 'Google BigQuery', 'Basic Auth', '`Positioning`', '`QUEUE_TAB`',
+        '`TEST_MODE: false`', '`TEST_MAX_PROPERTIES: 0`', '`RUN_FORM_REQUESTS: true`', '**0 = ', '`renovate`']) assert.ok(d.includes(k), f + ' lacks ' + k);
+      assert.ok(d.indexOf('LISTING_URL_PATTERN') < d.indexOf('6. **n8n'), f + ': LISTING_URL_PATTERN is an Apps Script setting');
+    }
+    assert.match(src('.claspignore'), /SampleData\.gs/);
+  });
+  test('config template: every key exists in the defaults, holidays included', () => {
+    const c = {}; vm.createContext(c); vm.runInContext(src('config.example.js'), c);
+    const defaults = src('src/Config.gs');
+    for (const k of Object.keys(c.CONFIG_OVERRIDES)) assert.match(defaults, new RegExp('\\b' + k + ':'), k);
+    assert.ok(c.CONFIG_OVERRIDES.HOLIDAYS.length && c.CONFIG_OVERRIDES.LONG_SILENCE_DAYS);
+  });
+  test('screenshot 14 (time to sell) is taken from a report that has that evidence', () => {
+    const page = src('tools/screenshots.mjs').match(/'14-time-to-sell', p: R \+ '([^']+)'/)[1];
+    assert.match(src('demo/reports/' + page), /"absorption":\{"inLine"/);
+  });
 }
 
 

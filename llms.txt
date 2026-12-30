@@ -5,9 +5,10 @@
 ## Start here
 - [Live demo](https://lsaju.github.io/Auto-Property-Reports/demo/): the same demo, hosted on GitHub Pages.
 - [Demo entry page](demo/index.html): what it is, sample reports, e-mails and the daily run. Open locally, no server needed.
-- [Sample owner report](demo/reports/BH-1043_2026-12-07_es.html): flat priced clearly above market; has an EN/ES switch, price scenarios, positioning chart, comparables map, time-to-sell evidence, price simulator, next steps and FAQ; everything recalculates when comparables are unticked.
+- [Sample owner report](demo/reports/BH-1253_2026-12-07_en.html): flat asking clearly above the market price; has an EN/ES switch, price scenarios, positioning chart, comparables map, price simulator, next steps and FAQ; everything recalculates when comparables are unticked. [BH-1043](demo/reports/BH-1043_2026-12-07_es.html) (opens in Spanish) also has the time-to-sell evidence of the area.
 - [README](README.md): overview, impact, how it works. Spanish: [README.es.md](README.es.md)
-- [Architecture](docs/ARCHITECTURE.md): daily run, recipients, report criteria, data schema, deployment.
+- [Architecture](docs/ARCHITECTURE.md): daily run, recipients, report criteria, data schema, deployment. Spanish: [ARQUITECTURA.md](docs/es/ARQUITECTURA.md)
+- [Changelog](docs/CHANGELOG.md): what changed in each version.
 
 ## Source (Google Apps Script, deployed as-is)
 - [src/Pipeline.gs](src/Pipeline.gs): daily trigger, form requests and proactive sweep, time-boxed batches, outbox, webhook to n8n, run log, retention, recovery of stopped runs, requester allow-list.
@@ -24,8 +25,8 @@
 - [n8n/report-mailer.workflow.json](n8n/report-mailer.workflow.json): checks recipients against allowed domains and the report file in Drive, claims each queued e-mail only if unchanged (SENDING + claimed_by execution id, claimed_at, attempts; re-read before sending), retries abandoned sends once, sends via Gmail, marks it SENT or ERROR, closes requests by form timestamp.
 - [n8n/mailer-alerts.workflow.json](n8n/mailer-alerts.workflow.json): error workflow for the mailer; e-mails the data team when an execution fails.
 - [n8n/weekly-positioning-import.workflow.json](n8n/weekly-positioning-import.workflow.json): imports the portal's weekly positioning file (CSV or XLSX, basic auth, re-upload replaces the week, future dates refused).
-- [tests/run.mjs](tests/run.mjs): 144 tests, `npm test`, no dependencies. `npm run check` opens every demo page in headless Edge/Chrome, on desktop and a 390 px phone, and fails on any error.
-- [.github/workflows/ci.yml](.github/workflows/ci.yml): CI on every push and pull request (tests, reproducible data and demo, browser check).
+- [tests/run.mjs](tests/run.mjs): 176 tests, `npm test`, no dependencies. `npm run check` opens every demo page in headless Edge/Chrome, measures it at six widths (320 to 1440 px) and as printed on A4, and fails on any error.
+- [.github/workflows/ci.yml](.github/workflows/ci.yml): CI on every pull request and every push to main (tests, reproducible data and demo, browser check).
 - [tools/](tools/): Apps Script simulator for Node (gas-shim.js, load-gas.mjs), sample-data generator, demo builder, browser check (check-demo.mjs), screenshots, impact chart. Sample data: 120 properties, 1,900+ market listings, 5 towns. Node 22 or later.
 
 ## Licence

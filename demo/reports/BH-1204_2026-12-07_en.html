@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-o/ozdEe8e447kYvELStNK96cVOG+ECq7zKAf2SRu8Pk='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Market report BH-1204 · Calle Coral, 55</title><style>:root{color-scheme:only light;
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-HwSoeErWCuFANfBLdOS918mB5Y3whv4aqvl/XWazfME='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Market report BH-1204 · Calle Coral, 55</title><style>:root{color-scheme:only light;
   --ink:#1b232a;--navy:#17324a;--navy-soft:#e8edf2;--brass:#a07a45;--brass-soft:#e9dcc6;--brass-bg:#f7f1e7;
   --paper:#f3f0ea;--card:#fff;--tile:#faf8f4;--muted:#5a6168;--faint:#6b7177;--brass-ink:#7f5f33;--line:#e2dcd2;--line-soft:#eee9e1;--alert:#8f3b2e;
   --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
@@ -633,7 +633,7 @@ footer .wm{font-family:var(--serif);letter-spacing:.3em;text-transform:uppercase
       if (live) first = false;
     });
     // "Your home" goes above the marker, or below it when that covers fewer homes
-    var lw = (ui.posYou.length * 3.4 + 4) * ms, lh = 14 * ms, up = C - 14 - 12 * ms, down = C + 13;
+    var lw = (ui.posYou.length * 2.95 + 2) * ms, lh = 14 * ms, up = C - 14 - 12 * ms, down = C + 13;
     var covered = function (top) { return pts.filter(function (k) { var x = C + ROWS[k].x * sc, y = C - ROWS[k].y * sc; return Math.abs(x - C) < lw + 7 && y > top - 7 && y < top + lh + 7; }).length; };
     var ly = covered(down) < covered(up) ? down : up;
     out += '<g class="home" aria-hidden="true"><rect x="' + (C - 8) + '" y="' + (C - 8) + '" width="16" height="16" transform="rotate(45 ' + C + ' ' + C + ')" fill="' + ALERT + '" stroke="#fff" stroke-width="2"></rect>' +

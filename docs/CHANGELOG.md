@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.3.2 · 2026-12-30
+
+Fourth round of beta testing (five testers on the report demo: owner, figures, interface, security and docs).
+
+**Report and e-mail**
+- One proposed price everywhere: the recommendation, the scenarios table ("Proposed price" row), the simulator and the e-mail show the same figure, and there is one whenever the home is "above" the market.
+  After 90 days without an enquiry (`LONG_SILENCE_DAYS`) it is the market price itself. The market price of the home is rounded once, to the nearest 5,000 €.
+- Unticking comparables: with fewer homes than the minimum the page makes no proposal and says why; with none selected the scenarios say so instead of disappearing; the comparables section and the plan follow the selection.
+- Typical time to sell is marked "≈" when it is an estimate between the two groups of the area. The condition of each comparable is in the table.
+- "Low interest" is never said next to "recent interest"; the next review falls on a working day (`HOLIDAYS`); ties between enquiry sources are said as ties; some eighty wording corrections in both languages.
+- Layout: scale labels stay inside the scale at every width, the map no longer stretches on tablets, "Your home" on the map hides no dot, tables fit their card.
+- Print: tables fit the A4 page with their header, no glossary entry or bar chart split between pages, no lone rows, light colours only.
+
+**Pipeline (Apps Script)**
+- A form request whose e-mail the mailer could not send becomes *Error* instead of staying *In queue*; it is retried only when somebody sets it back to *Pending*.
+- The outbox grows when it is full (Google Sheets start with 1,000 rows). A run stopped between writing a row and saving its progress does not queue that e-mail twice.
+- New outbox column `requester` (added on the next run): duplicates and daily limits count who asked, also in a second run of the day.
+- `TEST_MAX_PROPERTIES` applies only in test mode, so a forgotten value cannot cut the real sweep. Greeting names from shared mailboxes and compound names.
+- The manifest includes the permission the *Property reports* menu needs.
+
+**n8n**
+- The nodes that record the result of a send are tried three times. Notes on tab and column names, and on the domain of the test mailbox.
+
+**Quality**
+- 176 tests. The browser check measures labels and tables at 320, 390, 768, 834, 1024 and 1440 px and as printed on A4, in both languages.
+- Sample data: asking prices as people write them, homes to renovate and new, bedrooms that match the size.
+- Docs: deployment with clasp that keeps the manifest (`.claspignore` included), every n8n credential and fixed name, types and values of the tables, a go-live step.
+
 ## 1.3.1 · 2026-12-29
 
 Third round of beta testing (five testers on the report demo, plus a review of the code and the docs).
