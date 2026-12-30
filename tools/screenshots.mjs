@@ -28,7 +28,7 @@ const SHOTS = [
     js: 'var r=document.getElementById("simr");r.value=395000;r.dispatchEvent(new Event("input",{bubbles:true}))' },
   { f: '04-comparables', p: R + 'BH-1043_2026-12-07_es.html', lang: 'en', at: '#s-comparables', h: 1000,
     js: 'document.querySelector("circle.dot").dispatchEvent(new MouseEvent("click",{bubbles:true}))' },
-  { f: '14-time-to-sell', p: R + 'BH-1166_2026-12-07_en.html', lang: 'en', at: '#s-time' },
+  { f: '14-time-to-sell', p: R + 'BH-1217_2026-12-07_en.html', lang: 'en', at: '#s-time' },
   { f: '15-next-steps', p: R + 'BH-1043_2026-12-07_es.html', lang: 'en', at: '#s-plan', js: 'document.querySelector("#faq details").open=true' },
   { f: '05-enquiries-and-activity', p: R + 'BH-1078_2026-12-07_en.html', at: '#s-interest' },
   { f: '06-portal-activity', p: R + 'BH-1078_2026-12-07_en.html', at: '#s-online' },

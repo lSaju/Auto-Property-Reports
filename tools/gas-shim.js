@@ -24,24 +24,29 @@
   };
   S.displayDate = d => wall(d.getTime()).s;
   function makeSheet(name, ss) {
-    const sh = { name, rows: [], frozen: 0, textCols: new Set() };
-    const put = (r, c, x) => { sh.rows[r - 1][c - 1] = coerce(x, sh.textCols.has(c)); };
+    // The grid is finite, as in Google Sheets: a range beyond it throws until rows or columns are inserted
+    const sh = { name, rows: [], frozen: 0, textCols: new Map(), maxRows: 1000, maxCols: 26 };
+    const isText = (r, c) => r <= (sh.textCols.get(c) || 0);   // plain text down to that row: inserted rows need the format again
+    const put = (r, c, x) => { sh.rows[r - 1][c - 1] = coerce(x, isText(r, c)); };
     const fit = (r, c) => { while (sh.rows.length < r) sh.rows.push([]); sh.rows.forEach(row => { while (row.length < c) row.push(''); }); };
     const width = () => Math.max(0, ...sh.rows.map(r => r.length));
-    const range = (r, c, nr = 1, nc = 1) => ({
+    const range = (r, c, nr = 1, nc = 1) => { if (r < 1 || c < 1 || nr < 1 || nc < 1 || r + nr - 1 > sh.maxRows || c + nc - 1 > sh.maxCols) throw new Error('The coordinates of the range are outside the dimensions of the sheet.'); return {
       getValues: () => { fit(r + nr - 1, c + nc - 1); return sh.rows.slice(r - 1, r - 1 + nr).map(x => x.slice(c - 1, c - 1 + nc)); },
       setValues: v => { fit(r + v.length - 1, c + v[0].length - 1); v.forEach((row, i) => row.forEach((x, j) => put(r + i, c + j, x))); return api; },
-      setNumberFormat: f => { for (let k = c; k < c + nc; k++) { if (f === '@') sh.textCols.add(k); else sh.textCols.delete(k); } return api; },
+      setNumberFormat: f => { for (let k = c; k < c + nc; k++) { if (f === '@') sh.textCols.set(k, Math.max(sh.textCols.get(k) || 0, r + nr - 1)); else sh.textCols.delete(k); } return api; },
       // As the sheet shows them (strings), like n8n reads them
       getDisplayValues: () => range(r, c, nr, nc).getValues().map(row => row.map(x => (x instanceof Date ? S.displayDate(x) : String(x)))),
       getValue: () => { fit(r, c); return sh.rows[r - 1][c - 1]; },
       setValue: x => { fit(r, c); put(r, c, x); return api; },
-    });
+    }; };
     const api = {
       getName: () => name, getLastRow: () => sh.rows.length, getLastColumn: () => width(),
       getDataRange: () => range(1, 1, Math.max(sh.rows.length, 1), Math.max(width(), 1)),
-      getRange: range, getMaxRows: () => Math.max(sh.rows.length, 1000),
-      appendRow: r => { sh.rows.push(r.map((x, i) => coerce(x, sh.textCols.has(i + 1)))); return api; }, setFrozenRows: n => { sh.frozen = n; },
+      getRange: range, getMaxRows: () => sh.maxRows, getMaxColumns: () => sh.maxCols,
+      insertRowsAfter: (after, n) => { if (after !== sh.maxRows) throw new Error('shim: rows are only inserted at the end'); sh.maxRows += n; return api; },
+      insertColumnsAfter: (after, n) => { sh.maxCols += n; return api; },
+      // appendRow grows the grid by itself, as the real one does
+      appendRow: r => { sh.rows.push([]); const n = sh.rows.length; sh.maxRows = Math.max(sh.maxRows, n); r.forEach((x, i) => { sh.rows[n - 1][i] = coerce(x, isText(n, i + 1)); }); return api; }, setFrozenRows: n => { sh.frozen = n; },
       _rows: sh.rows,
     };
     return api;

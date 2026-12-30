@@ -14,7 +14,7 @@ It runs on **Google Apps Script**, **BigQuery** and **n8n**: no servers of your 
 **Live demo:** [lsaju.github.io/Auto-Property-Reports/demo](https://lsaju.github.io/Auto-Property-Reports/demo/) · or open [`demo/index.html`](demo/index.html) locally (no server needed). The entry page says what to look at, in order:
 **1.** a sample report as the owner sees it, **2.** the e-mail the agent receives, **3.** the daily run behind them (form, outbox, run log). AI assistants: see [`llms.txt`](llms.txt).
 
-![Owner report: summary with three key points and a recommendation](assets/screenshots/02-report-overview.png)
+![Owner report of a flat in Puerto Lirio: price, buyer interest and visibility at a glance, and what is working well](assets/screenshots/02-report-overview.png)
 
 More screenshots in [What it looks like](#what-it-looks-like).
 
@@ -65,12 +65,13 @@ before a listing goes stale, instead of finding out at the monthly review.
 4. **Report.** One self-contained HTML file per property (no CDN, works offline as an attachment) with ten sections, a summary, FAQ and glossary.
 5. **E-mail.** Apps Script never sends mail: it writes the e-mail (recipients, subject, body, Drive file) to an **outbox** sheet and calls
    an n8n webhook. n8n sends it with Gmail, marks the row *SENT* and closes the form request (found by its form timestamp, so sorting the sheet is harmless). An hourly schedule in n8n is the safety net.
-6. **Housekeeping.** Batches stop under Apps Script's 6-minute limit (data loading included) and re-schedule themselves; progress is saved
-   after every report and a watchdog trigger resumes a run that Apps Script stopped, so a stopped run carries on where it left off; a run left unfinished
-   on an earlier day is closed and its form requests go back to *Pending*, and a request left *In queue* with no e-mail is retried; running the pipeline again the same day queues no sweep report twice; the same request
-   twice in a day is marked *Duplicate*, and daily limits cap form reports; a lock prevents overlapping runs; day folders older than 7 days
-   that the system created go to the Drive bin, which Drive empties after about 30 days (or are deleted for good with `DELETE_PERMANENTLY`, through the Drive advanced
-   service declared in the manifest; without it the folders go to the bin and the log says so; never a folder made by hand); outbox rows older than 30 days (sent, failed or abandoned) keep only their audit columns; **test mode** sends everything to one mailbox with the real recipients in a banner.
+6. **Housekeeping.**
+   - **Long runs:** batches stop under Apps Script's 6-minute limit (data loading included) and re-schedule themselves. Progress is saved after every report, and a watchdog trigger resumes a run that Apps Script stopped where it left off.
+   - **Unfinished runs:** a run left open on an earlier day is closed and its form requests go back to *Pending*; a request left *In queue* with no e-mail is retried.
+   - **No repeats:** a lock prevents overlapping runs, a second run the same day queues no report twice, the same request twice in a day is marked *Duplicate*, and daily limits cap form reports.
+   - **Failed e-mails:** the request is marked *Error* and waits for a person to check it, instead of being sent again on its own.
+   - **Clean-up:** day folders older than 7 days that the system created go to the Drive bin (or are deleted for good with `DELETE_PERMANENTLY`), never a folder made by hand; outbox rows older than 30 days keep only their audit columns.
+   - **Test mode** sends everything to one mailbox with the real recipients in a banner.
 
 ### The report, section by section
 
@@ -84,7 +85,7 @@ they understand rather than a request they resist.
 | 2 | How visible is the listing? | How many agencies advertise the same home on the main portal and our position | Exclusive / shown first / behind another agency |
 | 3 | Who is interested? | Enquiries by source, days since the last one | Alert from day 20 |
 | 4 | How does the price compare with the market? | Market price, P25–P75 range, reliability, 9-tier scale, **chart of the home among every similar home**, “asks more than N of 10”, **price simulator** (tier, time to sell, buyer searches reached) | Not published when reliability is low |
-| 5 | What would happen at other prices? | **Scenarios**: current price, top of the market range, market price, a competitive price and the owner’s own simulation, each with its position, typical time to sell and the buyer searches it appears in | Upper market price only when at least 2% above the market price and below the asking price, never more than +6.5% over the market price; competitive price 2–7% below the market price, and below the asking price; a proposed price is always at least 3% below the asking price |
+| 5 | What would happen at other prices? | **Scenarios**: current price, the proposed price (or the top of the market range when there is none), market price, a competitive price and the owner’s own simulation, each with its position, typical time to sell (≈ when it is an estimate) and the buyer searches it appears in | The proposed price is the same figure in the recommendation, the table and the e-mail: from “above the market”, at least 3% below the asking price and at most 6.5% over the market price, or the market price itself after 90 days without enquiries; competitive price 2–7% below the market price, and below the asking price |
 | 6 | Which homes were compared? | **Map** of the comparables around the home and the table (sortable, filterable); **click a home on the map (on a touch screen: tap to see it, tap again) or untick it and every figure recalculates**, recommendation and next steps included | Duplicates across portals merged |
 | 7 | How long do homes take to sell? | How long the withdrawn similar homes were listed, negotiation margin of recent sales and **how long homes priced in line vs >10% above took to leave the market** in the area | Evidence only with 8+ homes off the market per group and a clear difference |
 | 8 | How is the listing performing online? | Weekly views and e-mail contacts (up to 26 weeks), last 4 weeks vs previous 4 | |
@@ -134,10 +135,10 @@ The agent's e-mail is a one-screen **briefing**: key figures, diagnosis with the
 ## Security and reliability
 
 - **Reports:** a Content-Security-Policy lets only the report's own script run (pinned by its SHA-256 hash): no external resource, no injected script, no form, no `<base>`. Data is embedded as JSON with `<` escaped, every value is escaped when shown, and only `http(s)` links to listings are kept. The page carries only what the owner needs: no internal team data, no engine diagnostics, withdrawn homes placed to the nearest 100 m, and, when the price is withheld, no market price, range, deviation, tier, proposed price or comparable weights (the similar homes are still listed, with their own asking prices). Edits are stored as plain text, per report. The file also reads without JavaScript (e-mail and Drive previews show the key figures).
-- **Who receives what:** form requests from addresses outside `ALLOWED_REQUESTER_DOMAINS` never receive a report (it goes to the listing agent); before Gmail, n8n checks again that every recipient is in an allowed domain; the requester is taken from the address Google Forms verifies ("Email address"), not from a typed field; the webhook must be `https` and requires a token (without one Apps Script does not call it), which can live in Script Properties instead of a file; the positioning upload form requires basic auth.
+- **Who receives what:** form requests from addresses outside `ALLOWED_REQUESTER_DOMAINS` never receive a report (it goes to the listing agent); before Gmail, n8n checks again that every recipient is in an allowed domain; the requester is the address Google Forms verifies, when the form collects verified addresses ([step 1 of the deployment](docs/ARCHITECTURE.md#deploying)), and a typed address is only the fallback; the webhook must be `https` and requires a token (without one Apps Script does not call it), which can live in Script Properties instead of a file; the positioning upload form requires basic auth.
 - **Sending:** before Gmail, n8n checks the report file in Drive (it exists, is not in the bin and sits in a day folder of the reports folder). It then re-reads the row and claims it only if nobody changed it (*SENDING*, with its execution id, time and attempt), waits a few seconds, reads it again and sends only if the claim is still its own, so the webhook run and the hourly safety net do not send the same e-mail twice. Sheets has no transactions: two claims would have to land more than those seconds apart after reading the same row, which a run that reads and claims in under a second does not do; for complete certainty run n8n with one production execution at a time. A row left in *SENDING* for 30 minutes is retried once, then marked *ERROR* for a person to check; a failed check, download or send marks the row *ERROR* and the loop continues; an error workflow e-mails the data team when an execution fails.
-- **Honest numbers:** no verdict without an asking price; the proposed price is always below the current one; evidence is shown only when the sample supports it; report, simulator and e-mail use the same unrounded figures. Comparables asking more than 35% above or 26% below the market price per m² are set aside, as an appraiser would; the sample data is calibrated on a real coastal market (most owners above the market, negotiation margins of 3–8%, 1,600–5,000 €/m²) and the tests check it.
-- **Checked automatically:** on every push and pull request, GitHub Actions runs `npm test` (144 tests, Node only), rebuilds the sample data and the demo and checks they match the committed copy, and runs `npm run check`, which opens every page of the demo in headless Chrome on a desktop, and every report also on a 390 px phone, exercises the main interactions (map by mouse and touch, checkboxes, sorting, filters, simulator, clear and select all, language, edit mode) and fails on any error, CSP violation, leftover placeholder, overflow or text too small to read.
+- **Honest numbers:** no verdict without an asking price; the proposed price is always below the current one; evidence is shown only when the sample supports it; report, simulator and e-mail use the same unrounded figures. Comparables asking more than 35% above or 26% below the market price per m² are set aside, as an appraiser would; the sample data imitates a coastal market (most owners above the market price, typical negotiation margins of about 4–8% per district, most listings between about 1,900 and 4,400 €/m²) and the tests check it.
+- **Checked automatically:** on every pull request and every push to `main`, GitHub Actions runs `npm test` (177 tests, Node only), rebuilds the sample data and the demo and checks they match the committed copy, and runs `npm run check`, which opens every page of the demo in headless Chrome on a desktop, and every report also on a 390 px phone, measures labels and tables at six widths (320 to 1440 px) and as printed on A4, exercises the main interactions (map by mouse and touch, checkboxes, sorting, filters, simulator, clear and select all, language, edit mode) and fails on any error, CSP violation, leftover placeholder, overflow or text too small to read.
 
 ---
 
@@ -146,7 +147,7 @@ The agent's e-mail is a one-screen **briefing**: key figures, diagnosis with the
 | Piece | What it costs |
 |---|---|
 | Apps Script, Sheets, Drive, Gmail | Included in the Google Workspace the agency already pays for |
-| BigQuery | One load a day (six queries); a portfolio of a few hundred listings processes 2–3 GB a day (under 100 GB a month): about 1–2 cents a day at on-demand prices, and **$0** while the month stays inside the free tier of 1 TB of queries; a limit per query and per run stops a runaway query before it bills |
+| BigQuery | One load a day (six queries); a portfolio of a few hundred listings processes 2–3 GB a day (under 100 GB a month): about 1–2 cents a day at on-demand prices, and **$0** while the month stays inside the free tier of 1 TB of queries (storage over 10 GB and streamed rows are extra: cents at this size); a limit per query and another per run stop a runaway query before it bills |
 | n8n | The only piece that needs a host: **€0** with the free self-hosted Community Edition on a server you already have (or a small VPS of a few euros a month), or a paid n8n Cloud plan (from roughly €20 a month) |
 
 ---
@@ -174,16 +175,17 @@ demo/                the demo built from the sample data: index.html and reports
 assets/              screenshots, link preview image, impact chart
 .github/workflows/   CI: tests, reproducible demo, browser check
 tools/               sample data generator, Apps Script simulator for Node, demo builder, browser check, screenshots, impact chart
-tests/run.mjs        144 tests: engine, criteria, owner evidence, e-mails, pipeline end to end and recovery, report safety, beta-test fixes
+tests/run.mjs        177 tests: engine, criteria, owner evidence, e-mails, pipeline end to end and recovery, report safety, beta-test fixes
 docs/                architecture (English and Spanish), CHANGELOG.md
 config.example.js    template of src/config.js
+.claspignore         keeps the fictitious data out of the deployed project
 llms.txt             plain-text map of the repository for AI assistants
 package.json         npm scripts (no dependencies)
 LICENSE              source-available licence: evaluation only
 ```
 
 ```bash
-npm test             # 144 tests, no dependencies (Node 22 or later)
+npm test             # 177 tests, no dependencies (Node 22 or later)
 npm run data         # regenerate the fictitious data
 npm run demo         # build the demo in demo/
 npm run build        # regenerate data + demo + tests

@@ -35,6 +35,8 @@ function buildEmail_(model, job) {
   if (kind === 'form' && job.requester && job.requester !== P.agentEmail) vars.name = job.requesterName || '';
   var rc = recipients_(model, job);
   var subject = (c.TEST_MODE ? '[TEST] ' : '') + fill_(tr_(E.subject[kind], lang), vars);
+  // One line whatever the address contains: a line break in a subject is how extra headers get injected
+  subject = subject.replace(/[\r\n\t]+/g, ' ');
   var tier = Pr.published ? PRICE_TIERS[Pr.tier - 1] : null;
   var eur = function (v) { return fmtInt_(v, lang) + ' €'; };
 
@@ -92,6 +94,7 @@ function buildEmail_(model, job) {
     if (propose) { if (sb && sbT && sbT.band < sb.band) pts.push(fill_(tr_(E.points.targetSearch, lang), { target: eur(Pr.target), band: fmtInt_(sbT.band, lang) })); }
     else if (Pr.tier >= 5 && sb && sb.below && (P.price - sb.below) / P.price <= 0.06) pts.push(fill_(tr_(E.points.search, lang), { below: fmtInt_(sb.below, lang) }));
   }
+  if (!P.published) pts.unshift(tr_(E.points.unpublished, lang));
   if (L.daysSinceLast !== null && L.daysSinceLast >= c.SWEEP_FIRST_DAY) pts.push(fill_(tr_(E.points.silent, lang), { days: L.daysSinceLast }));
   if (X.strengths && X.strengths.length) pts.push(fill_(tr_(E.points.strength, lang), { s: X.strengths[0].charAt(0).toLowerCase() + X.strengths[0].slice(1) }));
   pts = pts.slice(0, 6);
@@ -124,7 +127,7 @@ function buildEmail_(model, job) {
     row('<div style="font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;color:' + BRASS + '">' + esc_(ui.title) + ' · ' + esc_(P.id) + '</div>' +
       '<div style="font-family:' + SERIF + ';font-size:28px;line-height:1.2;margin-top:10px">' + esc_(P.address) + '</div>' +
       '<div style="font-size:13px;color:' + MUTED + ';margin-top:6px">' + esc_(P.district + ', ' + P.town) + ' · ' +
-        esc_(fill_(tr_(E.facts, lang), { type: tr_(TYPES[P.type], lang).replace(/^./, function (x) { return x.toUpperCase(); }), area: fmtInt_(P.area, lang), rooms: P.rooms, days: fmtInt_(P.daysOnMarket, lang) })) + '</div>', '28px 36px 0') +
+        esc_(fill_(tr_(P.published ? E.facts : E.factsUnpublished, lang), { type: tr_(TYPES[P.type], lang).replace(/^./, function (x) { return x.toUpperCase(); }), area: fmtInt_(P.area, lang), rooms: P.rooms, days: fmtInt_(P.daysOnMarket, lang) })) + '</div>', '28px 36px 0') +
     row('<p style="margin:0 0 12px">' + esc_(fill_(tr_(vars.name ? E.greeting : E.greetingAnon, lang), vars)) + '</p>' +
       '<p style="margin:0">' + fill_(tr_(E.intro[kind], lang), { id: esc_(vars.id), address: esc_(vars.address), days: vars.days }) + '</p>', '22px 36px 0;font-size:15px;line-height:1.65') +
     row('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid ' + LINE + ';border-bottom:1px solid ' + LINE + '">' + kpis + '</table>', '20px 36px 0') +

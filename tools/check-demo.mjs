@@ -4,6 +4,8 @@
 // sorting, filters, simulator, clear/select all, language switch, #edit added to an open page).
 // On a real 390 px phone emulation it also checks the layout viewport is 390 px wide (not widened by any element),
 // chart text is at least 10.5 px on screen, the scale labels do not overlap and the scenarios table shows every row.
+// At 320, 390, 768, 834, 1024 and 1440 px and as printed on A4 (both languages) it measures where the labels and tables really are:
+// scale labels inside their scale, content inside its box, tables inside their card.
 // No dependencies: Node 22+ (native WebSocket). Usage: node tools/check-demo.mjs [demoDir]
 import { mkdtempSync, existsSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path'; import { tmpdir } from 'node:os'; import { pathToFileURL, fileURLToPath } from 'node:url'; import { spawn } from 'node:child_process';
@@ -19,6 +21,21 @@ ws.onmessage=msg=>{const m=JSON.parse(msg.data); if(m.id&&wait.has(m.id)){const 
 await new Promise(r=>ws.onopen=r);
 const send=(method,params={})=>new Promise((ok,no)=>{const i=++id; wait.set(i,{ok,no}); ws.send(JSON.stringify({id:i,method,params}));});
 const ev=async e=>{const r=await send('Runtime.evaluate',{expression:e,returnByValue:true,awaitPromise:true}); if(r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0,400)); return r.result.value;};
+// Where things really are on screen, at every width and as printed: a label or a table can leave its box without widening the page
+const GEOMETRY = `(()=>{const out=[],box=e=>e.getBoundingClientRect(),shown=r=>r.width>0&&r.height>0;
+ if(document.documentElement.scrollWidth>window.innerWidth+1) out.push('page overflow '+document.documentElement.scrollWidth);
+ for(const s of document.querySelectorAll('.scale')){ const b=box(s), l=[...s.querySelectorAll('.ends > span')];
+   for(const x of l){ const r=box(x); if(!shown(r)) out.push('scale label with no size: '+x.className); if(r.left<b.left-.5||r.right>b.right+.5) out.push('scale label outside its scale: '+x.className);
+     for(const t of x.querySelectorAll('span')){ const q=box(t); if(shown(q)&&(q.left<b.left-.5||q.right>b.right+.5)) out.push('scale text outside its scale: '+t.textContent); } }
+   const e=l.map(box); for(let i=1;i<e.length;i++) if(e[i].left<e[i-1].right-1) out.push('scale labels overlap');
+   const m=box(s.querySelector('.mk')), c=box(s.closest('.scalebox')); if(m.left<c.left||m.right>c.right) out.push('scale marker outside its box'); }
+ for(const w of document.querySelectorAll('.tile,.point,.chartbox,.recalc,.verdict,.plan li')) if(w.scrollWidth>w.clientWidth+1) out.push('content wider than its box: '+w.className+' '+w.textContent.slice(0,40));
+ for(const c of document.querySelectorAll('.tbl td[data-c=subject]')) if(box(c).width<220) { out.push('outbox subject column too narrow'); break; }
+ const paper=matchMedia('print').matches;
+ for(const w of document.querySelectorAll('.tbl-wrap,.tbl:not(.wide)')) if((paper||innerWidth>=834)&&w.scrollWidth>w.clientWidth+1) out.push('table '+(w.scrollWidth-w.clientWidth)+' px wider than its card: '+(w.getAttribute('aria-label')||''));
+ if(paper) for(const t of document.querySelectorAll('.tbl-wrap table')) if(box(t).width>box(t.parentNode).width+1) out.push('printed table wider than its card');
+ return [...new Set(out)];})()`;
+const WIDTHS=[320,390,768,834,1024,1440], A4=703;   // A4 with the 12 mm side margins of the print style, in CSS pixels
 await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
 const problems=[]; const files=[join(DEMO,'index.html'), ...readdirSync(join(DEMO,'reports')).map(f=>join(DEMO,'reports',f))];
 const INTERACT = `(async()=>{const s=ms=>new Promise(r=>setTimeout(r,ms)); const log=[];
@@ -56,6 +73,10 @@ for(const f of files){ events=[]; await send('Emulation.setDeviceMetricsOverride
       for(const d of document.querySelectorAll('svg.map circle.dot')){ const r=d.getBoundingClientRect(); if(r.width<31.5){ out.push('map tap target '+r.width.toFixed(1)+' px'); break; } }
       return out;})()`); log.push(...m);
     await send('Emulation.setTouchEmulationEnabled',{enabled:false}); }
+  for(const w of WIDTHS){ await send('Emulation.setDeviceMetricsOverride',{width:w,height:900,deviceScaleFactor:1,mobile:w<800}); await sleep(230); log.push(...(await ev(GEOMETRY)).map(x=>w+' px: '+x)); }
+  if(f.includes('reports')){ await send('Emulation.setEmulatedMedia',{media:'print'}); await send('Emulation.setDeviceMetricsOverride',{width:A4,height:1000,deviceScaleFactor:1,mobile:false}); await sleep(230);
+    for(const l of ['es','en']){ await ev(`document.querySelector('[data-lang="${l}"]').click()`); await sleep(60); log.push(...(await ev(GEOMETRY)).map(x=>'print '+l+': '+x)); }
+    await send('Emulation.setEmulatedMedia',{media:''}); }
   const all=[...errs,...log]; if(all.length) problems.push([f.split(/[\\/]/).pop(),all]);
 }
 console.log(problems.length ? JSON.stringify(problems, null, 1) : 'All clean: ' + files.length + ' pages, no errors.'); process.exitCode = problems.length ? 1 : 0;

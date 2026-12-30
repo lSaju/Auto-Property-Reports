@@ -32,7 +32,7 @@ var ENGINE = {
   // Hard limit on top of the statistical one: a home asking 35 % more (or 26 % less) per m² than the typical one around
   // is a different product (new build, luxury finish, ruin) or a typo, and an appraiser would set it aside too.
   MAX_LOG_DEV: 0.30,
-  // No single home may carry more than this share of the total weight: unticking one comparable must not move the price much
+  // No single home may carry more than this share of the total weight: it limits how far unticking one comparable can move the price (a home near a tier limit can still change tier)
   MAX_WEIGHT_SHARE: 0.15,
   // Condition adjustment, as an appraiser's grid: a home to renovate asks about 15 % less per m² than one in good condition,
   // a new one about 10 % more. Each comparable is brought to the subject's condition before the median is taken.
@@ -150,7 +150,7 @@ function mergeDuplicates_(recs) {
     });
   });
   var subj = recs.length ? recs[0].forSubject : '';
-  if (merged && typeof log_ === 'function') log_('INFO  Market feed' + (subj && subj !== 'undefined' ? ' around ' + subj : '') + ': ' + merged + ' duplicate listings merged');
+  if (merged && typeof log_ === 'function') log_('INFO  Market feed' + (subj && subj !== 'undefined' ? ' around ' + subj : '') + ': ' + merged + ' duplicate listings merged in the wider area (the report counts only the ones among its similar homes)');
   return out;
 }
 
@@ -290,7 +290,7 @@ function referencePrice_(subject, cands, w) {
   var area = num_(subject.area);
   if (!isNum_(area) || area <= 0) return null;
   var el = estimateElasticity_(cands, w);
-  var sampleArea = median_(cands.filter(function (c, i) { return w[i] > 0.1; }).map(function (c) { return c.area; }));
+  var sampleArea = median_(cands.filter(function (c, i) { return w[i] > 0.1 * maxOf_(w); }).map(function (c) { return c.area; }));
   if (!isNum_(sampleArea) || sampleArea <= 0) sampleArea = median_(cands.map(function (c) { return c.area; }));
   var eff = effectiveElasticity_(el.beta, area, sampleArea);
   var adj = cands.map(function (c) { return adjustedUnitPrice_(c, area, eff.beta, subject.condition); });
@@ -301,12 +301,14 @@ function referencePrice_(subject, cands, w) {
            sampleArea: sampleArea, areaRatio: round_(eff.ratio, 2), extrapolated: eff.ratio > ENGINE.MAX_EXTRAPOLATION_RATIO };
 }
 
+function maxOf_(w) { return Math.max.apply(null, w); }
+
 /** Confidence in [0, 1] -> 'high' | 'medium' | 'low'. Low means the price sections are not published. */
 function confidence_(subject, cands, w, ref) {
   var pos = w.filter(function (x) { return x > 0; });
   var nEff = pos.length ? Math.pow(sum_(pos), 2) / sum_(pos.map(function (x) { return x * x; })) : 0;
   var dispersion = (ref.m2P75 - ref.m2P25) / ref.m2Median;
-  var dMed = median_(cands.filter(function (c, i) { return w[i] > 0.1; }).map(function (c) { return c.dist; }));
+  var dMed = median_(cands.filter(function (c, i) { return w[i] > 0.1 * maxOf_(w); }).map(function (c) { return c.dist; }));
   var score = Math.min(nEff / ENGINE.TARGET_EFFECTIVE_N, 1) * 0.45 +
               Math.max(0, 1 - dispersion / 0.6) * 0.35 +
               (isNum_(dMed) ? Math.max(0, 1 - dMed / 2500) : 0.5) * 0.20;
