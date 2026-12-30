@@ -138,7 +138,7 @@ The agent's e-mail is a one-screen **briefing**: key figures, diagnosis with the
 - **Who receives what:** form requests from addresses outside `ALLOWED_REQUESTER_DOMAINS` never receive a report (it goes to the listing agent); before Gmail, n8n checks again that every recipient is in an allowed domain; the requester is the address Google Forms verifies, when the form collects verified addresses ([step 1 of the deployment](docs/ARCHITECTURE.md#deploying)), and a typed address is only the fallback; the webhook must be `https` and requires a token (without one Apps Script does not call it), which can live in Script Properties instead of a file; the positioning upload form requires basic auth.
 - **Sending:** before Gmail, n8n checks the report file in Drive (it exists, is not in the bin and sits in a day folder of the reports folder). It then re-reads the row and claims it only if nobody changed it (*SENDING*, with its execution id, time and attempt), waits a few seconds, reads it again and sends only if the claim is still its own, so the webhook run and the hourly safety net do not send the same e-mail twice. Sheets has no transactions: two claims would have to land more than those seconds apart after reading the same row, which a run that reads and claims in under a second does not do; for complete certainty run n8n with one production execution at a time. A row left in *SENDING* for 30 minutes is retried once, then marked *ERROR* for a person to check; a failed check, download or send marks the row *ERROR* and the loop continues; an error workflow e-mails the data team when an execution fails.
 - **Honest numbers:** no verdict without an asking price; the proposed price is always below the current one; evidence is shown only when the sample supports it; report, simulator and e-mail use the same unrounded figures. Comparables asking more than 35% above or 26% below the market price per m² are set aside, as an appraiser would; the sample data imitates a coastal market (most owners above the market price, typical negotiation margins of about 4–8% per district, most listings between about 1,900 and 4,400 €/m²) and the tests check it.
-- **Checked automatically:** on every pull request and every push to `main`, GitHub Actions runs `npm test` (176 tests, Node only), rebuilds the sample data and the demo and checks they match the committed copy, and runs `npm run check`, which opens every page of the demo in headless Chrome on a desktop, and every report also on a 390 px phone, measures labels and tables at six widths (320 to 1440 px) and as printed on A4, exercises the main interactions (map by mouse and touch, checkboxes, sorting, filters, simulator, clear and select all, language, edit mode) and fails on any error, CSP violation, leftover placeholder, overflow or text too small to read.
+- **Checked automatically:** on every pull request and every push to `main`, GitHub Actions runs `npm test` (177 tests, Node only), rebuilds the sample data and the demo and checks they match the committed copy, and runs `npm run check`, which opens every page of the demo in headless Chrome on a desktop, and every report also on a 390 px phone, measures labels and tables at six widths (320 to 1440 px) and as printed on A4, exercises the main interactions (map by mouse and touch, checkboxes, sorting, filters, simulator, clear and select all, language, edit mode) and fails on any error, CSP violation, leftover placeholder, overflow or text too small to read.
 
 ---
 
@@ -175,7 +175,7 @@ demo/                the demo built from the sample data: index.html and reports
 assets/              screenshots, link preview image, impact chart
 .github/workflows/   CI: tests, reproducible demo, browser check
 tools/               sample data generator, Apps Script simulator for Node, demo builder, browser check, screenshots, impact chart
-tests/run.mjs        176 tests: engine, criteria, owner evidence, e-mails, pipeline end to end and recovery, report safety, beta-test fixes
+tests/run.mjs        177 tests: engine, criteria, owner evidence, e-mails, pipeline end to end and recovery, report safety, beta-test fixes
 docs/                architecture (English and Spanish), CHANGELOG.md
 config.example.js    template of src/config.js
 .claspignore         keeps the fictitious data out of the deployed project
@@ -185,7 +185,7 @@ LICENSE              source-available licence: evaluation only
 ```
 
 ```bash
-npm test             # 176 tests, no dependencies (Node 22 or later)
+npm test             # 177 tests, no dependencies (Node 22 or later)
 npm run data         # regenerate the fictitious data
 npm run demo         # build the demo in demo/
 npm run build        # regenerate data + demo + tests

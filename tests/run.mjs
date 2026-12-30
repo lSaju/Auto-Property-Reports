@@ -1433,6 +1433,7 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     assert.match(styles, /\.scale \.ends>span\{position:absolute/); assert.doesNotMatch(styles, /\.scale \.ends span\{position:absolute/);
     assert.match(src('tools/check-demo.mjs'), /320,390,768,834,1024,1440/); assert.match(src('tools/check-demo.mjs'), /media:'print'/);
   });
+  test('weight bars are never capped: homes with different weights must not look equal on tablets or paper', () => assert.doesNotMatch(styles, /\.wbar\{max-width/));
   test('sample data: conditions vary, prices are not all round, the table shows the condition', () => {
     const P = G.SAMPLE_DATA.properties; assert.equal(new Set(P.map(p => p.condition)).size, 3);
     assert.ok(P.filter(p => p.asking_price % 5000).length >= P.length * 0.3);

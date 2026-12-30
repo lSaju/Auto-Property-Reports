@@ -248,5 +248,5 @@ Edit mode is opened by adding `#edit` or `?edit` to the report's address; with a
 `tools/load-gas.mjs` loads every `.gs` file into a Node VM together with `tools/gas-shim.js`, an in-memory simulation of
 SpreadsheetApp, DriveApp, PropertiesService, LockService, ScriptApp, UrlFetchApp, HtmlService and Utilities. `runDaily()` calls
 `dailyRun` and then every `continueRun` trigger it schedules, like Apps Script would. `FIXED_NOW` pins "today" so the results are reproducible.
-`tests/run.mjs` (176 tests) also runs the report's own script against a minimal fake DOM to check what the page renders. Node 22 or later.
+`tests/run.mjs` (177 tests) also runs the report's own script against a minimal fake DOM to check what the page renders. Node 22 or later.
 `tools/check-demo.mjs` opens every page of the demo in a headless browser, uses its controls, and measures labels and tables at 320, 390, 768, 834, 1024 and 1440 px and as printed on A4, in both languages.

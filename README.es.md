@@ -138,7 +138,7 @@ El correo al agente es un **briefing** de una pantalla: cifras clave, diagnósti
 - **Quién recibe qué:** las peticiones del formulario desde direcciones fuera de `ALLOWED_REQUESTER_DOMAINS` nunca reciben un informe (va al agente del inmueble); antes de Gmail, n8n vuelve a comprobar que cada destinatario es de un dominio permitido; el solicitante es la dirección que verifica Google Forms, cuando el formulario recopila direcciones verificadas ([paso 1 del despliegue](docs/es/ARQUITECTURA.md#despliegue)), y una escrita a mano solo se usa si no la hay; el webhook debe ser `https` y exige un token (sin él, Apps Script no lo llama), que puede guardarse en las Propiedades del script en lugar de en un archivo; el formulario de subida de posicionamiento exige autenticación básica.
 - **Envío:** antes de Gmail, n8n comprueba el archivo del informe en Drive (existe, no está en la papelera y está en una carpeta de día de la carpeta de informes). Después vuelve a leer la fila y solo la reserva si nadie la ha cambiado (*SENDING*, con su id de ejecución, hora e intento), espera unos segundos, la lee otra vez y solo la envía si la reserva sigue siendo suya, así que la ejecución por webhook y la red de seguridad horaria no envían el mismo correo dos veces. Sheets no tiene transacciones: dos reservas tendrían que llegar con más de esos segundos de diferencia tras leer la misma fila, algo que no ocurre cuando leer y reservar tarda menos de un segundo; para tener la certeza completa, configura n8n con una sola ejecución de producción a la vez. Una fila que se queda 30 minutos en *SENDING* se reintenta una vez y después se marca *ERROR* para que la revise una persona; una comprobación, descarga o envío fallido marca la fila como *ERROR* y el bucle continúa; un flujo de errores avisa por correo al equipo de datos cuando una ejecución falla.
 - **Cifras honestas:** sin precio pedido no hay veredicto; el precio propuesto siempre es inferior al actual; la evidencia solo se muestra cuando la muestra la respalda; informe, simulador y correo usan las mismas cifras sin redondear. Las comparables que piden más de un 35 % por encima o un 26 % por debajo del precio de mercado por m² se apartan, como haría un tasador; los datos de ejemplo imitan un mercado costero (la mayoría de propietarios por encima del precio de mercado, márgenes de negociación típicos en torno al 4–8 % por distrito, la mayor parte de los anuncios entre unos 1.900 y 4.400 €/m²) y las pruebas lo comprueban.
-- **Comprobado automáticamente:** en cada pull request y en cada push a `main`, GitHub Actions ejecuta `npm test` (176 pruebas, solo Node), regenera los datos de ejemplo y la demo y comprueba que coinciden con la copia del repositorio, y lanza `npm run check`, que abre cada página de la demo en Chrome sin interfaz en escritorio, y cada informe también en un móvil de 390 px, mide etiquetas y tablas a seis anchos (de 320 a 1440 px) y tal como se imprimen en A4, prueba las interacciones principales (mapa con ratón y táctil, casillas, ordenación, filtros, simulador, quitar y marcar todas, idioma, modo edición) y falla ante cualquier error, violación de CSP, marcador sin sustituir, desbordamiento o texto demasiado pequeño para leerse.
+- **Comprobado automáticamente:** en cada pull request y en cada push a `main`, GitHub Actions ejecuta `npm test` (177 pruebas, solo Node), regenera los datos de ejemplo y la demo y comprueba que coinciden con la copia del repositorio, y lanza `npm run check`, que abre cada página de la demo en Chrome sin interfaz en escritorio, y cada informe también en un móvil de 390 px, mide etiquetas y tablas a seis anchos (de 320 a 1440 px) y tal como se imprimen en A4, prueba las interacciones principales (mapa con ratón y táctil, casillas, ordenación, filtros, simulador, quitar y marcar todas, idioma, modo edición) y falla ante cualquier error, violación de CSP, marcador sin sustituir, desbordamiento o texto demasiado pequeño para leerse.
 
 ---
 
@@ -175,7 +175,7 @@ demo/                la demo generada con los datos de ejemplo: index.html y rep
 assets/              capturas, imagen de vista previa de enlaces, gráfico de impacto
 .github/workflows/   CI: pruebas, demo reproducible, comprobación en navegador
 tools/               generador de datos, simulador de Apps Script para Node, demo, comprobación en navegador, capturas, gráfico de impacto
-tests/run.mjs        176 pruebas: motor, criterios, evidencia para el propietario, correos, ejecución completa y recuperación, seguridad del informe, arreglos de la beta
+tests/run.mjs        177 pruebas: motor, criterios, evidencia para el propietario, correos, ejecución completa y recuperación, seguridad del informe, arreglos de la beta
 docs/                arquitectura (inglés y español), CHANGELOG.md (registro de cambios)
 config.example.js    plantilla de src/config.js
 .claspignore         deja los datos ficticios fuera del proyecto desplegado
@@ -185,7 +185,7 @@ LICENSE              licencia de código visible: solo evaluación
 ```
 
 ```bash
-npm test             # 176 pruebas, sin dependencias (Node 22 o posterior)
+npm test             # 177 pruebas, sin dependencias (Node 22 o posterior)
 npm run data         # regenera los datos ficticios
 npm run demo         # genera la demo en demo/
 npm run build        # regenera datos + demo + pruebas

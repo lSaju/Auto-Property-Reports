@@ -233,6 +233,12 @@ footer .wm{font-family:var(--serif);letter-spacing:.3em;text-transform:uppercase
 /* Below about 1040 px the long end labels could run into "In line": short ones */
 @media screen and (max-width:1040px){
   .scale .long{display:none}.scale .short{display:inline}
+  /* Tablets: headings wrap and cells tighten, so the tables also fit with system fonts wider than Segoe UI */
+  .cmp td{font-size:12px;padding-left:4px;padding-right:4px}.cmp th{letter-spacing:0}
+  .cmp th.srt button.sort{padding:9px 4px;white-space:normal;letter-spacing:0}
+}
+@media screen and (min-width:601px) and (max-width:1040px){
+  .scen th,.scen td{padding-left:7px;padding-right:7px;letter-spacing:0}.scen td{font-size:12px;white-space:normal}
 }
 @media screen and (max-width:600px){
   /* Phones: the deviation goes under the price, so the scenarios table needs no sideways scroll for it */
@@ -267,7 +273,6 @@ footer .wm{font-family:var(--serif);letter-spacing:.3em;text-transform:uppercase
   .scen tbody th{font-size:11px;padding:6px 5px}.scen .sub{font-size:9.5px}
   /* The end of a table never prints as one lone row */
   .cmp tbody tr:nth-last-child(-n+3){break-before:avoid}
-  .wbar{max-width:34px}
   thead th{background:#f4f1ec!important;color:var(--muted)!important}
   th button.sort span{display:none}
   h2,section>header{break-after:avoid}

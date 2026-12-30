@@ -24,7 +24,7 @@ Fourth round of beta testing (five testers on the report demo: owner, figures, i
 - The nodes that record the result of a send are tried three times. Notes on tab and column names, and on the domain of the test mailbox.
 
 **Quality**
-- 176 tests. The browser check measures labels and tables at 320, 390, 768, 834, 1024 and 1440 px and as printed on A4, in both languages.
+- 177 tests. The browser check measures labels and tables at 320, 390, 768, 834, 1024 and 1440 px and as printed on A4, in both languages.
 - Sample data: asking prices as people write them, homes to renovate and new, bedrooms that match the size.
 - Docs: deployment with clasp that keeps the manifest (`.claspignore` included), every n8n credential and fixed name, types and values of the tables, a go-live step.
 

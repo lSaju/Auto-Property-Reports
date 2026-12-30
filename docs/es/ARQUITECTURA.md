@@ -248,5 +248,5 @@ El modo edición se abre añadiendo `#edit` o `?edit` a la dirección del inform
 `tools/load-gas.mjs` carga todos los `.gs` en una VM de Node junto con `tools/gas-shim.js`, una simulación en memoria de
 SpreadsheetApp, DriveApp, PropertiesService, LockService, ScriptApp, UrlFetchApp, HtmlService y Utilities. `runDaily()` llama a
 `dailyRun` y después a cada activador `continueRun` que programa, como haría Apps Script. `FIXED_NOW` fija «hoy» para que los resultados sean reproducibles.
-`tests/run.mjs` (176 pruebas) también ejecuta el propio script del informe sobre un DOM simulado mínimo para comprobar lo que dibuja la página. Node 22 o posterior.
+`tests/run.mjs` (177 pruebas) también ejecuta el propio script del informe sobre un DOM simulado mínimo para comprobar lo que dibuja la página. Node 22 o posterior.
 `tools/check-demo.mjs` abre todas las páginas de la demo en un navegador sin interfaz, usa sus controles y mide etiquetas y tablas a 320, 390, 768, 834, 1024 y 1440 px y tal como se imprimen en A4, en los dos idiomas.
