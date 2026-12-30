@@ -250,6 +250,7 @@ ${table(Object.keys(run).map(k => ({ Column: k, Value: run[k] })), ['Column', 'V
 <script>
 const MAILS = ${JSON.stringify(outbox.map(r => ({ html: r.body_html, to: r.to, cc: r.cc, subject: r.subject, file: r.file_name }))).replace(/</g, '\\u003c')};
 const e = s => String(s || '—').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const at=s=>s.replace(/@/g,'<wbr>@');
 // The preview grows to the e-mail's height (the frame runs no scripts: same origin only lets this page measure it)
 const fr=document.getElementById('mail');
 const list=document.querySelector('.list'),more=document.getElementById('more'),wide=()=>!matchMedia('(max-width:900px)').matches;
@@ -261,7 +262,7 @@ const swipe=()=>document.querySelectorAll('.swipe').forEach(p=>{const t=p.nextEl
 addEventListener('resize',swipe);swipe();
 fr.addEventListener('load',()=>{try{const d=fr.contentDocument;if(d&&d.body)fr.style.height=Math.max(400,d.documentElement.scrollHeight)+'px';}catch(x){}fit();});
 function show(i){const m=MAILS[i];fr.srcdoc='<body style="margin:0">'+m.html+'</body>';
-  document.getElementById('hdr').innerHTML=[['To',e(m.to)],['Cc',e(m.cc)],['Subject',e(m.subject)],['Attachment',e(m.file).replace(/_/g,'_<wbr>')]].map(x=>'<div><b>'+x[0]+'</b><span>'+x[1]+'</span></div>').join('');
+  document.getElementById('hdr').innerHTML=[['To',at(e(m.to))],['Cc',at(e(m.cc))],['Subject',e(m.subject)],['Attachment',e(m.file).replace(/_/g,'_<wbr>')]].map(x=>'<div><b>'+x[0]+'</b><span>'+x[1]+'</span></div>').join('');
   document.querySelectorAll('.list button').forEach(b=>{const on=+b.dataset.i===i;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');});}
 document.querySelector('.list').addEventListener('click',ev=>{const b=ev.target.closest('button');if(b)show(+b.dataset.i);});
 const still=matchMedia('(prefers-reduced-motion: reduce)').matches;

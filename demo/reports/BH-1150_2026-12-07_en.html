@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ARbLHunE08/QXkrGSMMKzTnJ0EwqEF2eiFjDysA3m44='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Market report BH-1150 · Paseo Alto, 9</title><style>:root{color-scheme:only light;
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-o/ozdEe8e447kYvELStNK96cVOG+ECq7zKAf2SRu8Pk='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Market report BH-1150 · Paseo Alto, 9</title><style>:root{color-scheme:only light;
   --ink:#1b232a;--navy:#17324a;--navy-soft:#e8edf2;--brass:#a07a45;--brass-soft:#e9dcc6;--brass-bg:#f7f1e7;
   --paper:#f3f0ea;--card:#fff;--tile:#faf8f4;--muted:#5a6168;--faint:#6b7177;--brass-ink:#7f5f33;--line:#e2dcd2;--line-soft:#eee9e1;--alert:#8f3b2e;
   --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Times New Roman",serif;
@@ -86,7 +86,6 @@ p.t{margin:0 0 16px;font-size:15.5px;line-height:1.7}
 .chartbox.strip{padding-top:16px}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:8px;vertical-align:0}
 .sim .out .lbl{font-size:15px;font-family:var(--sans)}
-.sim .out{grid-template-columns:repeat(3,1fr)}
 /* scenarios */
 .scen{max-height:none}
 .scen th{white-space:normal}.scen td{white-space:nowrap}
@@ -162,7 +161,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .sim .h{font-family:var(--serif);font-size:18px}
 .sim .help{font-size:13px;color:var(--muted);margin-top:2px}
 .sim input[type=range]{width:100%;margin:18px 0 14px;accent-color:var(--navy)}
-.sim .out{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.sim .out{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .sim .out .tile .v{font-size:20px}
 .note{background:var(--brass-bg);border:1px solid var(--brass-soft);border-radius:var(--r);padding:16px 20px}
 .note p.t{margin:0}
@@ -244,9 +243,17 @@ footer .wm{font-family:var(--serif);letter-spacing:.3em;text-transform:uppercase
   @page{margin:14mm 12mm}
   body{background:#fff;font-size:12.5px}
   .wrap{padding:0;max-width:none}
+  /* Paper is dearer than screen: less air, so sections fill the page instead of jumping to the next one */
+  .cover{padding:18px 26px 20px}.mast{padding-bottom:14px}.title{padding-top:18px}h1{font-size:30px}
+  .tiles{padding:14px 26px}.tile{padding:10px 8px}.tile .v{font-size:22px;margin-top:4px}.grid3 .tile .v,.grid2 .tile .v{font-size:21px}
+  section,.summary{padding:18px 26px;margin-top:12px}section>header{padding-bottom:12px;margin-bottom:14px}.summary>p{margin-bottom:12px}
+  section>header h2,.summary h2{font-size:20px}.point{padding:12px 14px}.point .v{font-size:18px}.strengths,.advice{margin-top:12px;padding:10px 16px}
+  p.t,.lead{font-size:13.5px;line-height:1.55;margin-bottom:10px}section>p.t:last-child,.advice p.t{margin-bottom:0}
+  .grid3,.grid2,.hbars,.scalebox,.chartbox,.mapbox{margin-bottom:12px}.hbar{padding:6px 0;font-size:12.5px}.verdict{font-size:18px}
+  .plan li{padding:8px 0;font-size:13.5px}.glossary dd,details p{font-size:12px}details{padding:8px 0}
   .tools,.edit-banner,.recalc button,.sim,.filters,.tbl-wrap:not(.scen):not(.ro) th:first-child,.tbl-wrap:not(.scen):not(.ro) td:first-child,.tip,.screen-only{display:none!important}
   section,.summary{border-color:#ddd;break-inside:auto}
-  section>header,.tile,.point,.chartbox,.map,.plan li,details,tr,.advice,.strengths,.scalebox,.mapbox,.grid3,.grid2,.glossary>div{break-inside:avoid}
+  section>header,.tile,.point,.chartbox,.hbars,.map,.plan li,details,tr,.advice,.strengths,.scalebox,.mapbox,.grid3,.grid2,.glossary>div{break-inside:avoid}
   /* Tables fit their card: plain header cells (no buttons), tighter cells, text that wraps. The header prints once: Chrome repeats
      it on the next page as an empty band */
   thead{display:table-row-group}
@@ -257,8 +264,11 @@ footer .wm{font-family:var(--serif);letter-spacing:.3em;text-transform:uppercase
   .cmp td{white-space:nowrap}
   th.srt button.sort{min-height:0}
   .tbl-wrap.scen th:first-child,.tbl-wrap.scen td:first-child,.tbl-wrap.scen:not(.ro) th:first-child{min-width:0}
+  .scen tbody th{font-size:11px;padding:6px 5px}.scen .sub{font-size:9.5px}
+  /* The end of a table never prints as one lone row */
+  .cmp tbody tr:nth-last-child(-n+3){break-before:avoid}
   .wbar{max-width:34px}
-  th{background:#f4f1ec!important;color:var(--muted)!important}
+  thead th{background:#f4f1ec!important;color:var(--muted)!important}
   th button.sort span{display:none}
   h2,section>header{break-after:avoid}
   /* A section title never sits alone at the bottom of a page: it stays with its first paragraph */
@@ -622,10 +632,14 @@ footer .wm{font-family:var(--serif);letter-spacing:.3em;text-transform:uppercase
         ' cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + Math.max(rr, 16 * ms).toFixed(1) + '" fill="transparent"></circle>';
       if (live) first = false;
     });
+    // "Your home" goes above the marker, or below it when that covers fewer homes
+    var lw = (ui.posYou.length * 3.4 + 4) * ms, lh = 14 * ms, up = C - 14 - 12 * ms, down = C + 13;
+    var covered = function (top) { return pts.filter(function (k) { var x = C + ROWS[k].x * sc, y = C - ROWS[k].y * sc; return Math.abs(x - C) < lw + 7 && y > top - 7 && y < top + lh + 7; }).length; };
+    var ly = covered(down) < covered(up) ? down : up;
     out += '<g class="home" aria-hidden="true"><rect x="' + (C - 8) + '" y="' + (C - 8) + '" width="16" height="16" transform="rotate(45 ' + C + ' ' + C + ')" fill="' + ALERT + '" stroke="#fff" stroke-width="2"></rect>' +
-      // Above the marker on a light plate: legible over any dot (an outlined text would print twice in the PDF's text)
-      '<rect x="' + (C - (ui.posYou.length * 3.4 + 4) * ms).toFixed(1) + '" y="' + (C - 14 - 12 * ms).toFixed(1) + '" width="' + ((ui.posYou.length * 6.8 + 8) * ms).toFixed(1) + '" height="' + (14 * ms).toFixed(1) + '" rx="3" fill="#faf8f4" fill-opacity=".92"></rect>' +
-      '<text x="' + C + '" y="' + (C - 14 - 2 * ms).toFixed(1) + '" text-anchor="middle" style="fill:' + ALERT + ';font-weight:600;' + fs + '">' + esc(ui.posYou) + '</text></g>';
+      // On a light plate: legible over any dot (an outlined text would print twice in the PDF's text)
+      '<rect x="' + (C - lw).toFixed(1) + '" y="' + ly.toFixed(1) + '" width="' + (2 * lw).toFixed(1) + '" height="' + lh.toFixed(1) + '" rx="3" fill="#faf8f4" fill-opacity=".92"></rect>' +
+      '<text x="' + C + '" y="' + (ly + 11 * ms).toFixed(1) + '" text-anchor="middle" style="fill:' + ALERT + ';font-weight:600;' + fs + '">' + esc(ui.posYou) + '</text></g>';
     // The "select a dot" instruction is for the screen only: the PDF has nothing to select
     // Touch screens tap twice (details, then include or exclude); a mouse or keyboard selects at once
     var coarse = !!(window.matchMedia && window.matchMedia('(pointer:coarse)').matches);

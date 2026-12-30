@@ -346,10 +346,14 @@
         ' cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + Math.max(rr, 16 * ms).toFixed(1) + '" fill="transparent"></circle>';
       if (live) first = false;
     });
+    // "Your home" goes above the marker, or below it when that covers fewer homes
+    var lw = (ui.posYou.length * 3.4 + 4) * ms, lh = 14 * ms, up = C - 14 - 12 * ms, down = C + 13;
+    var covered = function (top) { return pts.filter(function (k) { var x = C + ROWS[k].x * sc, y = C - ROWS[k].y * sc; return Math.abs(x - C) < lw + 7 && y > top - 7 && y < top + lh + 7; }).length; };
+    var ly = covered(down) < covered(up) ? down : up;
     out += '<g class="home" aria-hidden="true"><rect x="' + (C - 8) + '" y="' + (C - 8) + '" width="16" height="16" transform="rotate(45 ' + C + ' ' + C + ')" fill="' + ALERT + '" stroke="#fff" stroke-width="2"></rect>' +
-      // Above the marker on a light plate: legible over any dot (an outlined text would print twice in the PDF's text)
-      '<rect x="' + (C - (ui.posYou.length * 3.4 + 4) * ms).toFixed(1) + '" y="' + (C - 14 - 12 * ms).toFixed(1) + '" width="' + ((ui.posYou.length * 6.8 + 8) * ms).toFixed(1) + '" height="' + (14 * ms).toFixed(1) + '" rx="3" fill="#faf8f4" fill-opacity=".92"></rect>' +
-      '<text x="' + C + '" y="' + (C - 14 - 2 * ms).toFixed(1) + '" text-anchor="middle" style="fill:' + ALERT + ';font-weight:600;' + fs + '">' + esc(ui.posYou) + '</text></g>';
+      // On a light plate: legible over any dot (an outlined text would print twice in the PDF's text)
+      '<rect x="' + (C - lw).toFixed(1) + '" y="' + ly.toFixed(1) + '" width="' + (2 * lw).toFixed(1) + '" height="' + lh.toFixed(1) + '" rx="3" fill="#faf8f4" fill-opacity=".92"></rect>' +
+      '<text x="' + C + '" y="' + (ly + 11 * ms).toFixed(1) + '" text-anchor="middle" style="fill:' + ALERT + ';font-weight:600;' + fs + '">' + esc(ui.posYou) + '</text></g>';
     // The "select a dot" instruction is for the screen only: the PDF has nothing to select
     // Touch screens tap twice (details, then include or exclude); a mouse or keyboard selects at once
     var coarse = !!(window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
