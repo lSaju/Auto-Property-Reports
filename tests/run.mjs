@@ -473,7 +473,7 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''}
   });
   test('report: readable without JavaScript (e-mail and Drive previews show the key figures)', () => {
     const body = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
-    assert.match(body, /420,000 €|420\.000 €/); assert.match(body, /Our recommendation|Nuestra recomendación/);
+    assert.match(body, /419\.900 €/); assert.match(body, /Our recommendation|Nuestra recomendación/);
   });
   test('report script: edits are stored as plain text and shown escaped (no stored HTML)', () => {
     const js = G.__SHIM.html.ReportClient;
@@ -529,7 +529,7 @@ function renderClient(html, { hash = '', width = 1000, storage = {} } = {}) {
       const mk = es.price.referenceExact * es.property.area, cur = es.property.price;
       if (quick) { quicks++; const d = es.property.area * 0 + quick.price / mk - 1; assert.ok(d >= -0.07 && d < -0.02 + 1e-9, m.id + ' competitive ' + d); assert.ok(quick.price < cur, m.id + ': competitive below the asking price'); }
       else assert.ok(es.price.tier <= 4, m.id + ': overpriced homes always get a competitive price');
-      const high = rows.find(r => /^Precio alto de mercado/.test(r.name));
+      const high = rows.find(r => /^Parte alta del mercado/.test(r.name));
       if (high) { assert.ok(high.price > market.price && high.price < cur, m.id + ': upper price between the market and the asking price'); assert.ok(high.price / mk - 1 >= 0.015, m.id + ' upper price "in line"'); }
       assert.doesNotMatch(scen, />ninguna</, m.id + ': never "pide más que ninguna"');
     }
@@ -538,9 +538,9 @@ function renderClient(html, { hash = '', width = 1000, storage = {} } = {}) {
   test('recommendations follow the situation (publish, below market, silent, overpriced)', () => {
     for (const m of models) {
       const r = m.texts.en.recommendation, silent = m.leads.daysSinceLast >= 20;
-      if (!m.visibility.published) { assert.match(r, /Publish the listing/, m.id); continue; }
+      if (!m.visibility.published) { assert.match(r, /We suggest publishing the listing/, m.id); continue; }
       if (!m.price.published) { assert.match(r, /personalised valuation/, m.id); continue; }
-      if (m.price.tier >= 7) assert.match(r, silent ? /no enquiries for \d+ days/ : /Review the asking price/, m.id);
+      if (m.price.tier >= 7) assert.match(r, silent ? /no enquiries for \d+ days/ : /We suggest lowering the asking price/, m.id);
       if (m.price.tier <= 2) assert.match(r, /below similar homes/, m.id);
       if (silent || m.price.tier >= 6 || m.price.tier <= 2) assert.doesNotMatch(r, /well positioned/, m.id + ': never "keep" when it should act');
       if (m.price.tier <= 2 || m.price.tier >= 6) assert.doesNotMatch(r, /close to the market|price is in line with the market/, m.id);
@@ -804,12 +804,13 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     const es = G.buildReportModel_('BH-1043', idx, { lang: 'es' }), c = liveClient(G.renderReport_(es));
     c.click({ act: 'none' });
     const none = c.html(), adv = none.slice(none.indexOf('class="advice"'), none.indexOf('</section>', none.indexOf('class="advice"')));
-    assert.match(adv, /Seleccione al menos una vivienda similar en la sección 5/); assert.doesNotMatch(adv, /por encima|ajustarlo/);
+    assert.match(adv, /Seleccione al menos una vivienda similar en la sección 6/); assert.doesNotMatch(adv, /por encima|ajustarlo/);
     c.tick(0, true);
     const one = c.html();
-    assert.match(one, /Solo hay una vivienda similar seleccionada/); assert.doesNotMatch(one, /1 viviendas/);
+    assert.match(one, /Solo hay una vivienda similar seleccionada/); assert.doesNotMatch(one, /(?<!\d)1 viviendas/);
     for (let i = 1; i < 4; i++) c.tick(i, true);
     const few = c.html();
+    assert.match(few, /<h2 id="h-comparables">/); assert.match(few, /<div class="num" aria-hidden="true">6<\/div><div><h2 id="h-comparables">/);
     assert.match(few, /La fiabilidad de esta estimación es baja: se basa en 4 viviendas/); assert.match(few, /Con menos de 8 viviendas seleccionadas/);
     assert.match(few, /frente a las \d+ viviendas del informe/, 'the change against the full selection is shown');
   });
@@ -880,7 +881,7 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     const sh = S.SpreadsheetApp.openById('sheet-outbox').insertSheet('Outbox');
     sh.appendRow(old); sh.appendRow(old.map((h, i) => (h === 'status' ? 'SENT' : h === 'created_at' ? '2026-12-01' : 'x' + i)));
     runDaily(S);
-    assert.deepEqual(sh._rows[0], G.OUTBOX_HEADERS.slice());
+    assert.deepEqual([...sh._rows[0]], [...G.OUTBOX_HEADERS]);
     assert.equal(sh._rows[1][0], 'x0');
     assert.ok(tabObjects(S, 'sheet-outbox', 'Outbox').length > 2);
   });
@@ -1123,7 +1124,8 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
   test('weak interest: silent, or two months on sale with at most one enquiry a month', () => {
     const silentDay = G.getConfig_().SWEEP_FIRST_DAY, m = d => ({ leads: d.leads, property: { daysOnMarket: d.days } });
     assert.equal(G.weakInterest_(m({ leads: { daysSinceLast: silentDay, total: 9 }, days: 40 })), true);
-    assert.equal(G.weakInterest_(m({ leads: { daysSinceLast: 3, total: 2 }, days: 90 })), true);
+    assert.equal(G.weakInterest_(m({ leads: { daysSinceLast: 15, total: 2 }, days: 90 })), true);
+    assert.equal(G.weakInterest_(m({ leads: { daysSinceLast: 2, total: 2 }, days: 90 })), false, 'recent interest is not low interest');
     assert.equal(G.weakInterest_(m({ leads: { daysSinceLast: 3, total: 6 }, days: 90 })), false);
     assert.equal(G.weakInterest_(m({ leads: { daysSinceLast: 3, total: 1 }, days: 45 })), false, 'too early to say');
   });
@@ -1183,10 +1185,10 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
     }
     assert.ok(both >= 1, 'pages with both rows');
   });
-  test('FAQ: "lowering the price" only from "slightly above"; "days without enquiries" only when the listing is quiet', () => {
+  test('FAQ: "lowering the price" only when a lower price is proposed; "days without enquiries" only when the listing is quiet', () => {
     for (const m of models) {
       const page = renderClient(G.renderReport_(m)), silent = m.leads.daysSinceLast !== null && m.leads.daysSinceLast >= G.getConfig_().SWEEP_FIRST_DAY;
-      if (m.price.published) assert.equal(/Does lowering the price mean losing money\?/.test(page), m.price.tier >= 5, m.id);
+      if (m.price.published) assert.equal(/Does lowering the price mean losing money\?/.test(page), m.price.tier >= 6, m.id);
       assert.equal(/Why do the days without enquiries matter\?/.test(page), silent, m.id);
     }
   });
@@ -1217,15 +1219,15 @@ function liveClient(html, { hash = '', width = 1000, storage = {} } = {}) {
   });
   test('page accessibility: skip target focusable, tables are labelled regions with captions, language buttons named, light colour scheme', () => {
     const m = pub[0], html = G.renderReport_(m), page = renderClient(html);
-    assert.match(html, /<meta name="color-scheme" content="light">/);
+    assert.match(html, /<meta name="color-scheme" content="only light">/); assert.match(styles, /color-scheme:only light/);
     assert.match(page, /<h2 id="h-sum" tabindex="-1">/);
     assert.match(page, /class="tbl-wrap scen" tabindex="0" role="region" aria-label="[^"]+"><table><caption class="sr">/);
-    assert.match(page, /class="tbl-wrap" tabindex="0" role="region" aria-label="[^"]+"><table><caption class="sr">/);
+    assert.match(page, /class="tbl-wrap cmp" tabindex="0" role="region" aria-label="[^"]+"><table><caption class="sr">/);
     assert.match(page, /data-lang="es" lang="es" aria-label="Español"/);
     assert.match(page, /<th scope="col" class="srt/);
     assert.match(page, /<svg class="chart" viewBox="[^"]+" role="group"/, 'weekly chart: a group of labelled bars');
     assert.match(page, /role="img" aria-label="Your home among similar homes\. Market price/);
-    assert.match(page, /class="halo"/, '"Your home" label with a halo');
+    assert.equal((page.match(/>Your home<\/text>/g) || []).length, 1, '"Your home" on the map once, on a light plate');
     assert.match(page, /<span class="screen-only"> Click a dot/, 'mouse wording without a touch screen');
     assert.match(client, /pointer:coarse/);
   });

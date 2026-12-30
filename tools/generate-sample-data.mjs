@@ -15,6 +15,14 @@ function rnd() { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(se
 const pick = a => a[Math.floor(rnd() * a.length)];
 /** Small deterministic hash (FNV-1a) for details that must not consume the random stream. */
 function hashInt(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+/**
+ * Asking prices as people write them: some round (420,000), many just under a round figure (419,000; 424,900), the rest to
+ * the thousand. Chosen by a hash of the id, so the random stream (and every other figure) does not depend on it.
+ */
+function askingPrice(x, id) {
+  const h = hashInt('price' + id) % 100, five = Math.round(x / 5000) * 5000;
+  return h < 40 ? five : h < 65 ? five - 100 : h < 80 ? five - 1000 : Math.round(x / 1000) * 1000;
+}
 const gauss = () => { let u = 0, v = 0; while (!u) u = rnd(); while (!v) v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 const iso = ms => new Date(ms).toISOString().slice(0, 10);
 const r2 = x => Math.round(x * 100) / 100;
@@ -87,9 +95,9 @@ for (const t of TOWNS) t.districts.forEach(([district, factor], di) => {
         market_id: 'MF' + (mid++), town: t.town, district, type, subtype: pick(SUBTYPES[type]), condition: cond,
         total_area: area, plot_area: type === 'flat' ? null : Math.round(area * (1 + rnd() * 3)),
         terrace_area: rnd() < 0.55 ? Math.round(5 + rnd() * 30) : 0,
-        bedrooms: Math.min(BED_CAP[type], Math.max(1, Math.round(area / (type === 'flat' ? 32 : 45) + gauss() * 0.6))),
+        bedrooms: Math.min(BED_CAP[type], Math.max(1, Math.round(area / (type === 'flat' ? 35 : 48) + gauss() * 0.6))),
         bathrooms: 0,
-        price: Math.round(ppsqm * area / 1000) * 1000, lat: +lat.toFixed(6), lon: +lon.toFixed(6),
+        price: askingPrice(ppsqm * area, 'MF' + (mid - 1)), lat: +lat.toFixed(6), lon: +lon.toFixed(6),
         status: active ? 'active' : 'withdrawn', end_date: end, days_on_market: dom,
         listings: 1 + (rnd() < 0.25 ? 1 : 0) + (rnd() < 0.08 ? 1 : 0),
         sources: SOURCES.filter(() => rnd() < 0.5).join(', ') || 'Portal A', operation: 'sale',
@@ -101,14 +109,14 @@ for (const t of TOWNS) t.districts.forEach(([district, factor], di) => {
       // so the rest of the feed stays the same)
       if (rec.subtype === 'studio') {
         const sa = Math.round(28 + 22 * (area - AREA.flat[0]) / (AREA.flat[1] - AREA.flat[0]));
-        rec.price = Math.round(ppsqm * Math.pow(sa / area, -0.16) * sa / 1000) * 1000;
+        rec.price = askingPrice(ppsqm * Math.pow(sa / area, -0.16) * sa, rec.market_id);
         rec.total_area = sa; rec.bedrooms = sa < 40 ? 0 : 1; rec.bathrooms = 1;
       }
       rec.price_per_sqm = r2(rec.price / rec.total_area);
       rec.portal_state = rec.portal_ad_id ? (active ? 'active' : 'inactive') : null;
       market.push(rec);
       // ~8 % re-published by another agency at the same spot: the engine must merge them
-      if (rnd() < 0.08) market.push({ ...rec, market_id: 'MF' + (mid++), lat: +(lat + 0.00008).toFixed(6), price: Math.round(rec.price * 1.004 / 1000) * 1000, sources: 'Portal B', listings: 1, portal_ad_id: null, portal_state: null });
+      if (rnd() < 0.08) market.push({ ...rec, market_id: 'MF' + (mid++), lat: +(lat + 0.00008).toFixed(6), price: rec.price + 1000, sources: 'Portal B', listings: 1, portal_ad_id: null, portal_state: null });
       // The re-published copy's €/m² follows its own price
       if (market[market.length - 1].market_id !== rec.market_id) { const dup = market[market.length - 1]; dup.price_per_sqm = r2(dup.price / dup.total_area); }
     }
@@ -174,10 +182,10 @@ const PORTFOLIO_SIZE = 120;
     // Bedrooms as Spanish flats usually have them: about one per 35 m² (a 114 m² flat has 3, not 4)
     const rooms = Math.min(BED_CAP[type], Math.max(1, Math.round(area / (type === 'flat' ? 35 : 48))));
     const baths = bathsFor(rooms, 0);
-    // How owners price in real life: a few slightly below the market, about a quarter in line, most of them above it
+    // How owners price in real life: a few slightly below the market, more than a third in line, just over half above it
     const u = r2n();
-    // (at most ~22 % above: beyond that a listing is a hand-written case, not the typical portfolio)
-    const over = Math.round((u < 0.08 ? 0.93 + r2n() * 0.05 : u < 0.35 ? 0.98 + r2n() * 0.08 : 1.06 + r2n() * 0.16) * 100) / 100;
+    // (at most ~21 % above: beyond that a listing is a hand-written case, not the typical portfolio)
+    const over = Math.round((u < 0.08 ? 0.93 + r2n() * 0.05 : u < 0.45 ? 0.98 + r2n() * 0.08 : 1.05 + r2n() * 0.16) * 100) / 100;
     let quiet = Math.floor(r2n() * 140); if (isSweepDay(quiet)) quiet++;
     const agents = AGENTS_BY_TOWN[ti];
     SPEC.push(['BH-' + (1400 + k * 7), ti, di, type, area, rooms, baths, over, quiet, agents[Math.floor(r2n() * agents.length)],
@@ -185,6 +193,8 @@ const PORTFOLIO_SIZE = 120;
   }
 }
 
+// Hand-written cases that are not in good condition
+const CONDITION_OF = { 'BH-1166': 'renovate', 'BH-1253': 'new', 'BH-1334': 'renovate' };
 const properties = [], leads = [], positioning = [], weekly = [];
 for (const [id, ti, di, type, area, rooms, baths, over, quietDays, ai, published, lang, mandate] of SPEC) {
   // A listing not yet on the portal is a recent one: its last contact (website, phone) is a few days old at most
@@ -194,12 +204,14 @@ for (const [id, ti, di, type, area, rooms, baths, over, quietDays, ai, published
   const [lat, lon] = offset(clat, clon, SPREAD[type] * 0.8);
   const fair = BASE[type] * factor * Math.pow(area / ({ flat: 95, house: 240, country: 330 }[type]), -0.16);
   // Asking prices in the feed sit a few % above fair value (part of the market is overpriced): "over" is measured against that level
-  const price = Math.round(fair * 1.04 * over * area / 5000) * 5000;
+  // Not every home of a portfolio is "good": some are new, some need work, and they are priced for it (same grid as the engine)
+  const cond = CONDITION_OF[id] || (+id.slice(3) < 1400 ? 'good' : ['good', 'good', 'good', 'good', 'good', 'renovate', 'renovate', 'new'][hashInt('cond' + id) % 8]);
+  const price = askingPrice(fair * 1.04 * over * area * { new: 1.10, good: 1, renovate: 0.85 }[cond], id);
   const [agent, user, , team] = AGENTS[ai];
   const publishedDays = published ? Math.max(daysNoLead + 40 + Math.round(rnd() * 120), 60) : daysNoLead + 4 + Math.round(rnd() * 6);
   const p = {
     property_id: id, address: pick(STREETS[ti]) + ', ' + (2 + Math.floor(rnd() * 60)), town: t.town, district, neighbourhood: district,
-    type, subtype: type === 'flat' ? 'apartment' : type === 'house' ? 'detached' : 'country house', condition: 'good',
+    type, subtype: type === 'flat' ? 'apartment' : type === 'house' ? 'detached' : 'country house', condition: cond,
     area, rooms, baths, parking: rnd() < 0.5 ? 1 : 0, terrace: 1, garden: type === 'flat' ? 0 : 1, pool: type === 'flat' ? 0 : (rnd() < 0.5 ? 1 : 0), lift: type === 'flat' ? 1 : 0,
     asking_price: price, unit_price: r2(price / area), lat: +lat.toFixed(6), lon: +lon.toFixed(6),
     portal_ad_id: published ? String(90000000 + Math.floor(rnd() * 999999)) : null, portal_state: published ? 'active' : null,

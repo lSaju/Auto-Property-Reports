@@ -31,7 +31,7 @@ export function loadGas({ config = {}, requests } = {}) {
     FIXED_NOW: '2026-12-07', EDIT_KEY: 'change-me', ...config,
   })})`, ctx);
   const req = ctx.SpreadsheetApp.openById('sheet-requests').insertSheet('Requests');
-  req.appendRow(['Timestamp', 'Status', 'Agent email', 'Office', 'Team', 'Property ID', 'Language', 'Reason']);
+  req.appendRow(['Timestamp', 'Status', 'Email address', 'Office', 'Team', 'Property ID', 'Language', 'Reason']);
   for (const r of requests || ctx.SAMPLE_DATA.requests) req.appendRow([r.timestamp, r.status, r.agent_email, r.office, r.team, r.property_id, r.language, r.reason]);
   ctx.ROOT_FOLDER_ID = root;
   return ctx;

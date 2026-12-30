@@ -245,8 +245,18 @@ footer .wm{font-family:var(--serif);letter-spacing:.3em;text-transform:uppercase
   .wrap{padding:0;max-width:none}
   .tools,.edit-banner,.recalc button,.sim,.filters,.tbl-wrap:not(.scen):not(.ro) th:first-child,.tbl-wrap:not(.scen):not(.ro) td:first-child,.tip,.screen-only{display:none!important}
   section,.summary{border-color:#ddd;break-inside:auto}
-  section>header,.tile,.point,.chartbox,.map,.plan li,details,tr,.advice,.strengths,.scalebox,.mapbox,.grid3,.grid2{break-inside:avoid}
-  thead{display:table-header-group}
+  section>header,.tile,.point,.chartbox,.map,.plan li,details,tr,.advice,.strengths,.scalebox,.mapbox,.grid3,.grid2,.glossary>div{break-inside:avoid}
+  /* Tables fit their card: plain header cells (no buttons), tighter cells, text that wraps. The header prints once: Chrome repeats
+     it on the next page as an empty band */
+  thead{display:table-row-group}
+  .tbl-wrap table{width:100%;font-size:10.5px}
+  .tbl-wrap th,.tbl-wrap td,.cmp th.srt button.sort{padding:6px 5px;white-space:normal}
+  .cmp th.srt{padding:0}
+  .tbl-wrap th{font-size:9.5px;letter-spacing:.02em}
+  .cmp td{white-space:nowrap}
+  th.srt button.sort{min-height:0}
+  .tbl-wrap.scen th:first-child,.tbl-wrap.scen td:first-child,.tbl-wrap.scen:not(.ro) th:first-child{min-width:0}
+  .wbar{max-width:34px}
   th{background:#f4f1ec!important;color:var(--muted)!important}
   th button.sort span{display:none}
   h2,section>header{break-after:avoid}
