@@ -185,7 +185,7 @@ footer{max-width:1160px;margin:0 auto;padding:0 28px 40px;display:flex;justify-c
 <a class="skip" href="#start">Skip to the demo</a>
 <header class="top"><div class="in"><div class="brand">${LOGO}<div class="wm">Brisa<small>Homes</small></div></div>
 <nav aria-label="Sections"><a href="#start">Start here</a><a href="#reports">Reports</a><a href="#emails">E-mails</a><a href="#run">Daily run</a><a href="#code">Code</a></nav></div></header>
-<div class="demo-note"><div class="in"><b>Demo with fictitious data.</b> Brisa Homes, its people, addresses and figures are invented. Everything on this page was produced by running the real code of this repository. <a href="${GH}blob/main/README.es.md" hreflang="es" lang="es">README en español</a></div></div>
+<div class="demo-note"><div class="in"><b>Demo with fictitious data.</b> Brisa Homes, its people, addresses and figures are invented. Everything on this page was produced by running the real code of this repository: it is an example of the daily run of ${ctx.longDate_(ctx.isoDate_(ctx.todayMs_()), 'en')}. <a href="${GH}blob/main/README.es.md" hreflang="es" lang="es">README en español</a></div></div>
 <main>
 
 <section class="hero" aria-labelledby="what">
